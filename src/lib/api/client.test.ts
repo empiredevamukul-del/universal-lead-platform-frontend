@@ -1,0 +1,54 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, apiGet, apiPatch, apiPost } from './client';
+import { clearCsrfCookie, errorBody, mockApi, setCsrfCookie } from '../../test/fetchMock';
+
+afterEach(() => {
+  clearCsrfCookie();
+  vi.unstubAllGlobals();
+});
+
+describe('API client', () => {
+  it('sends credentials and parses successful responses', async () => {
+    const { calls } = mockApi([{ method: 'GET', url: '/auth/session', body: { userId: 'u1' } }]);
+
+    const result = await apiGet<{ userId: string }>('/auth/session');
+
+    expect(result.userId).toBe('u1');
+    expect(calls[0]?.init?.credentials).toBe('include');
+  });
+
+  it('attaches the CSRF cookie to mutating requests', async () => {
+    setCsrfCookie('csrf-from-cookie');
+    const { calls } = mockApi([
+      { method: 'POST', url: '/workspaces', body: { id: 'w1' } },
+      { method: 'PATCH', url: '/members/m1', body: { id: 'm1' } },
+    ]);
+
+    await apiPost('/workspaces', { name: 'Test' });
+    await apiPatch('/members/m1', { action: 'ADMIN' });
+
+    expect((calls[0]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('csrf-from-cookie');
+    expect((calls[1]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('csrf-from-cookie');
+    expect(calls[0]?.init?.body).toBe(JSON.stringify({ name: 'Test' }));
+  });
+
+  it('throws a typed ApiError with server field errors', async () => {
+    setCsrfCookie();
+    mockApi([{ ...errorBody('VALIDATION_FAILED', 'Request validation failed.', 400, [
+      { field: 'slug', message: 'Invalid slug' },
+    ]), method: 'POST', url: '/workspaces' }]);
+
+    let caught: unknown;
+    try {
+      await apiPost('/workspaces', {});
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(ApiError);
+    const apiError = caught as ApiError;
+    expect(apiError.status).toBe(400);
+    expect(apiError.code).toBe('VALIDATION_FAILED');
+    expect(apiError.fieldErrors[0]?.field).toBe('slug');
+  });
+});
