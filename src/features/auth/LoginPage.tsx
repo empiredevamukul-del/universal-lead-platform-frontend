@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -17,6 +17,8 @@ import { loginSchema, type LoginValues } from '../../lib/validation';
 export function LoginPage() {
   const { setSession } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = typeof location.state?.from === 'string' ? location.state.from : null;
   const [submitError, setSubmitError] = useState<string | null>(null);
   const {
     register,
@@ -29,7 +31,7 @@ export function LoginPage() {
     onSuccess: (session) => {
       setSubmitError(null);
       setSession(session);
-      navigate(session.workspaceRequired ? '/workspaces' : '/team', { replace: true });
+      navigate(returnTo ?? (session.workspaceRequired ? '/workspaces' : '/team'), { replace: true });
     },
     onError: (error: unknown) => {
       setSubmitError(error instanceof ApiError ? error.message : 'Unable to log in. Please try again.');
