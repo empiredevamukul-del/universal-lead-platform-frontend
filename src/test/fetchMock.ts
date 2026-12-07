@@ -3,8 +3,8 @@ import { vi } from 'vitest';
 export interface MockRoute {
   method: string;
   url: string | RegExp;
-  status?: number;
-  body?: unknown | ((call: RecordedCall) => unknown);
+  status?: number | ((call: RecordedCall, matchIndex: number) => number);
+  body?: unknown | ((call: RecordedCall, matchIndex: number) => unknown);
 }
 
 export interface RecordedCall {
@@ -27,6 +27,7 @@ function jsonResponse(status: number, body: unknown): Response {
 
 export function mockApi(routes: MockRoute[]): { calls: RecordedCall[]; fetchMock: ReturnType<typeof vi.fn> } {
   const calls: RecordedCall[] = [];
+  const matchCounts = new Map<MockRoute, number>();
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init });
@@ -45,11 +46,17 @@ export function mockApi(routes: MockRoute[]): { calls: RecordedCall[]; fetchMock
         },
       });
     }
+    const matchIndex = matchCounts.get(route) ?? 0;
+    matchCounts.set(route, matchIndex + 1);
+
     const currentCall = calls[calls.length - 1]!;
     const body = typeof route.body === 'function'
-      ? (route.body as (call: RecordedCall) => unknown)(currentCall)
+      ? (route.body as (call: RecordedCall, index: number) => unknown)(currentCall, matchIndex)
       : route.body ?? {};
-    return jsonResponse(route.status ?? 200, body);
+    const status = typeof route.status === 'function'
+      ? (route.status as (call: RecordedCall, index: number) => number)(currentCall, matchIndex)
+      : route.status ?? 200;
+    return jsonResponse(status, body);
   });
 
   vi.stubGlobal('fetch', fetchMock);

@@ -42,7 +42,7 @@ export function App() {
       <Route path="/" element={<Navigate to="/workspaces" replace />} />
       <Route path="/login" element={<PublicOnlyRoute><LoginPage /></PublicOnlyRoute>} />
       <Route path="/register" element={<PublicOnlyRoute><RegisterPage /></PublicOnlyRoute>} />
-      <Route path="/invitations/accept" element={<ProtectedRoute><InviteAcceptPage /></ProtectedRoute>} />
+      <Route path="/invitations/accept" element={<InviteAcceptPage />} />
       <Route element={<ProtectedRoute><AppShell><Outlet /></AppShell></ProtectedRoute>}>
         <Route path="/workspaces" element={<WorkspacesPage />} />
         <Route path="/team" element={<TeamPage />} />

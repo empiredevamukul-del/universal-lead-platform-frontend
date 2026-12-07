@@ -143,8 +143,20 @@ npx playwright install chromium
 | `/leads` | Authenticated + active workspace | Lead list, search, and filters |
 | `/leads/:leadId` | Authenticated + active workspace | Lead detail and activity history |
 | `/audit` | Admin or Owner | Audit event log |
-| `/invitations/accept` | Authenticated | Accept a workspace invitation |
+| `/invitations/accept?token=…` | Public preview; login required to accept | Accept a workspace invitation |
 | `*` | Any | Redirects to `/workspaces` |
+
+### Invitation flow
+
+1. An **Owner** or **Admin** invites a registered user from the **Team** page. The backend returns the invitation token exactly once.
+2. The inviter copies the generated link from the success banner:
+   `${origin}/invitations/accept?token=<token>`
+3. The invitee opens the link. The page previews the workspace, invited email, role and expiry **without requiring a login**.
+4. If the invitee is not signed in, they are prompted to log in or create an account. The invitation link is preserved through login and registration, so they return to the same page.
+5. Accepting calls `POST /api/v1/invitations/<token>/accept`, then `POST /api/v1/workspaces/<tenantId>/switch` so the newly joined workspace becomes active.
+6. If the switch fails, the membership is still accepted; the page keeps the user on the invitation screen with a link to **Workspaces** so they can switch manually.
+
+Handled errors: `422 USER_NOT_REGISTERED` (create an account first), `403 INVITATION_EMAIL_MISMATCH` (log in with the invited email), `404 INVITATION_NOT_FOUND` (invalid or expired link), `409 ALREADY_A_MEMBER`, and CSRF `403` (the API client fetches a fresh token and retries once). There are no pending-invitation, resend or revoke endpoints, and the backend does not send invitation emails.
 
 ---
 
@@ -174,7 +186,7 @@ Permission helpers live in [`src/lib/permissions.ts`](src/lib/permissions.ts).
 | --- | --- | --- |
 | Auth | `src/lib/api/auth.ts` | `/auth/session`, `/auth/csrf`, `/auth/login`, `/auth/register`, `/auth/logout` |
 | Workspaces | `src/lib/api/workspaces.ts` | `/workspaces`, `/workspaces/:id/switch` |
-| Members | `src/lib/api/members.ts` | `/members`, `/invitations/accept` |
+| Members | `src/lib/api/members.ts` | `/members`, `/invitations/:token`, `/invitations/:token/accept` |
 | Pipelines | `src/lib/api/pipelines.ts` | `/pipelines`, `/pipelines/:id/stages` |
 | Leads | `src/lib/api/leads.ts` | `/leads`, `/leads/:id`, `/leads/:id/stage`, `/leads/:id/assign`, `/leads/:id/activities` |
 | Audit | `src/lib/api/audit.ts` | `/audit-events` |

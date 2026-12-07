@@ -16,7 +16,7 @@ import { useAuth } from '../../app/authContext';
 import { EmptyState, ErrorView, LoadingView } from '../../components/StateViews';
 import { ApiError } from '../../lib/api/client';
 import { membersApi } from '../../lib/api/members';
-import type { MemberResponse } from '../../lib/api/types';
+import type { InvitationResponse, MemberResponse } from '../../lib/api/types';
 import { canManageTeam } from '../../lib/permissions';
 import { queryKeys } from '../../lib/queryKeys';
 import { inviteSchema, type InviteValues } from '../../lib/validation';
@@ -26,7 +26,8 @@ export function TeamPage() {
   const tenantId = session?.activeTenantId ?? '';
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
-  const [invitationToken, setInvitationToken] = useState<string | null>(null);
+  const [invitation, setInvitation] = useState<InvitationResponse | null>(null);
+  const [copied, setCopied] = useState(false);
   const role = session?.workspaces.find((workspace) => workspace.id === tenantId)?.role;
   const mayManage = canManageTeam(role);
 
@@ -47,14 +48,31 @@ export function TeamPage() {
 
   const invite = useMutation({
     mutationFn: (values: InviteValues) => membersApi.invite(values.email, values.role),
-    onSuccess: async (invitation) => {
+    onSuccess: async (created) => {
       setActionError(null);
-      setInvitationToken(invitation.token);
+      setInvitation(created);
+      setCopied(false);
       form.reset({ email: '', role: 'EMPLOYEE' });
       await invalidate();
     },
     onError: (error: unknown) => setActionError(error instanceof ApiError ? error.message : 'Unable to send invitation.'),
   });
+
+  const inviteLink = invitation
+    ? `${window.location.origin}/invitations/accept?token=${encodeURIComponent(invitation.token)}`
+    : null;
+
+  async function copyInviteLink() {
+    if (!inviteLink || !navigator.clipboard) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(inviteLink);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  }
 
   const update = useMutation({
     mutationFn: ({ membershipId, action }: { membershipId: string; action: string }) =>
@@ -79,12 +97,34 @@ export function TeamPage() {
 
       {actionError && <ErrorView message={actionError} />}
 
-      {invitationToken && (
+      {invitation && inviteLink && (
         <Alert
           severity="success"
-          action={<Button color="inherit" size="small" onClick={() => navigator.clipboard?.writeText(invitationToken)}>Copy</Button>}
+          action={
+            <Stack direction="row" spacing={1}>
+              <Button color="inherit" size="small" onClick={() => void copyInviteLink()}>
+                {copied ? 'Copied' : 'Copy link'}
+              </Button>
+              <Button
+                color="inherit"
+                size="small"
+                component="a"
+                href={inviteLink}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open link
+              </Button>
+            </Stack>
+          }
         >
-          Invitation created. Share this one-time token securely: <strong>{invitationToken}</strong>
+          Invitation created for {invitation.email}. Share this one-time link securely:
+          <Typography
+            component="span"
+            sx={{ display: 'block', mt: 1, fontFamily: 'monospace', wordBreak: 'break-all', userSelect: 'all' }}
+          >
+            {inviteLink}
+          </Typography>
         </Alert>
       )}
 
@@ -135,7 +175,7 @@ export function TeamPage() {
             <Paper component="form" onSubmit={form.handleSubmit((values) => invite.mutate(values))} sx={{ p: 2 }}>
               <Typography variant="h6" component="h2" gutterBottom>Invite member</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
-                The invitee must already have an account. Share the invitation token with them securely.
+                The invitee must already have an account. Share the generated invitation link with them securely.
               </Typography>
               <TextField label="Email address" type="email" fullWidth margin="normal"
                 error={Boolean(form.formState.errors.email)}
