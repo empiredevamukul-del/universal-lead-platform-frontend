@@ -8,8 +8,10 @@ import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Grid from '@mui/material/Grid';
 import MenuItem from '@mui/material/MenuItem';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
+import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useAuth } from '../../app/authContext';
@@ -57,8 +59,8 @@ export function TeamPage() {
   });
 
   const update = useMutation({
-    mutationFn: ({ membershipId, action }: { membershipId: string; action: string }) =>
-      membersApi.update(membershipId, action),
+    mutationFn: (input: { membershipId: string; action: string | null; onLeave?: boolean; checkedIn?: boolean }) =>
+      membersApi.update(input.membershipId, input.action, input.onLeave, input.checkedIn),
     onSuccess: async () => {
       setActionError(null);
       await invalidate();
@@ -105,6 +107,36 @@ export function TeamPage() {
                     <Typography variant="body2" color="text.secondary">{member.email}</Typography>
                   </Box>
                   <Chip label={member.role} size="small" />
+                  {mayManage && member.membershipId && member.userId !== session?.userId && (
+                    <>
+                      <FormControlLabel
+                        control={(
+                          <Switch
+                            size="small"
+                            checked={member.onLeave ?? false}
+                            onChange={(event) => update.mutate({
+                              membershipId: member.membershipId!, action: null, onLeave: event.target.checked,
+                            })}
+                            inputProps={{ 'aria-label': 'On leave' }}
+                          />
+                        )}
+                        label="On leave"
+                      />
+                      <FormControlLabel
+                        control={(
+                          <Switch
+                            size="small"
+                            checked={member.checkedIn ?? true}
+                            onChange={(event) => update.mutate({
+                              membershipId: member.membershipId!, action: null, checkedIn: event.target.checked,
+                            })}
+                            inputProps={{ 'aria-label': 'Checked in' }}
+                          />
+                        )}
+                        label="Checked in"
+                      />
+                    </>
+                  )}
                   {mayManage && member.role !== 'OWNER' && (
                     <TextField
                       select

@@ -8,6 +8,10 @@ import { LoginPage } from '../features/auth/LoginPage';
 import { RegisterPage } from '../features/auth/RegisterPage';
 import { LeadDetailPage } from '../features/leads/LeadDetailPage';
 import { LeadsPage } from '../features/leads/LeadsPage';
+import { AssignmentRulesPage } from '../features/settings/AssignmentRulesPage';
+import { IntegrationsPage } from '../features/settings/IntegrationsPage';
+import { LeadSourcesPage } from '../features/settings/LeadSourcesPage';
+import { LeadStatusesPage } from '../features/settings/LeadStatusesPage';
 import { TeamPage } from '../features/team/TeamPage';
 import { WorkspacesPage } from '../features/workspaces/WorkspacesPage';
 import { useAuth } from './authContext';
@@ -48,6 +52,10 @@ export function App() {
         <Route path="/team" element={<TeamPage />} />
         <Route path="/leads" element={<LeadsPage />} />
         <Route path="/leads/:leadId" element={<LeadDetailPage />} />
+        <Route path="/assignment-rules" element={<AssignmentRulesPage />} />
+        <Route path="/integrations" element={<IntegrationsPage />} />
+        <Route path="/settings/lead-sources" element={<LeadSourcesPage />} />
+        <Route path="/settings/lead-statuses" element={<LeadStatusesPage />} />
         <Route path="/audit" element={<AuditPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/workspaces" replace />} />

@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { WorkspacesPage } from './WorkspacesPage';
-import { errorBody, mockApi, setCsrfCookie } from '../../test/fetchMock';
+import { errorBody, mockApi } from '../../test/fetchMock';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import type { SessionResponse } from '../../lib/api/types';
 
@@ -28,7 +28,6 @@ afterEach(() => {
 
 describe('WorkspacesPage', () => {
   it('lists workspaces and switches the server-side active workspace', async () => {
-    setCsrfCookie();
     mockApi([
       { method: 'GET', url: '/auth/session', body: sessionWithoutWorkspace },
       { method: 'GET', url: '/workspaces', body: [workspace] },
@@ -51,7 +50,6 @@ describe('WorkspacesPage', () => {
   });
 
   it('creates a workspace after client-side validation', async () => {
-    setCsrfCookie();
     let created = false;
     const { calls } = mockApi([
       { method: 'GET', url: '/auth/session', body: sessionWithoutWorkspace },

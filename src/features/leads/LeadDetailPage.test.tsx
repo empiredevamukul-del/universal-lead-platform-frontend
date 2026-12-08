@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { LeadDetailPage } from './LeadDetailPage';
-import { clearCsrfCookie, errorBody, mockApi, setCsrfCookie } from '../../test/fetchMock';
+import { errorBody, mockApi } from '../../test/fetchMock';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import type { LeadDetailResponse, LeadResponse, MemberResponse, PipelineResponse, SessionResponse } from '../../lib/api/types';
 
@@ -80,7 +80,6 @@ function renderDetail() {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  clearCsrfCookie();
 });
 
 describe('LeadDetailPage', () => {
@@ -99,7 +98,6 @@ describe('LeadDetailPage', () => {
   });
 
   it('changes stage, unassigns and reassigns the lead', async () => {
-    setCsrfCookie();
     const { calls } = mockApi([
       ...detailRoutes(),
       { method: 'PATCH', url: '/leads/lead-1/stage', body: lead },
@@ -116,7 +114,7 @@ describe('LeadDetailPage', () => {
     expect(JSON.parse(String(stageCall?.init?.body))).toEqual({ stageId: 's1' });
 
     await user.click(screen.getByRole('combobox', { name: 'Assign owner' }));
-    await user.click(await screen.findByRole('option', { name: 'Unassign' }));
+    await user.click(await screen.findByRole('option', { name: 'Unassigned' }));
     const unassignCall = calls.find((call) =>
       call.url.endsWith('/leads/lead-1/assign') && JSON.parse(String(call.init?.body)).ownerId === null);
     expect(unassignCall).toBeDefined();
@@ -129,7 +127,6 @@ describe('LeadDetailPage', () => {
   });
 
   it('soft-deletes the lead after confirmation and returns to the list', async () => {
-    setCsrfCookie();
     const { calls } = mockApi([
       ...detailRoutes(),
       { method: 'DELETE', url: '/leads/lead-1', status: 204, body: null },

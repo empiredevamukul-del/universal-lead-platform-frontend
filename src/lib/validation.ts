@@ -45,6 +45,46 @@ export const leadSchema = z.object({
   preferredLocation: z.string().trim().max(160, 'Use 160 characters or fewer.'),
 });
 
+const phoneDigits = (value: string): string => value.replace(/\D/g, '');
+
+const brdOptionalPhone = z.string().trim().max(40, 'Use 40 characters or fewer.').refine(
+  (value) => {
+    if (value === '') {
+      return true;
+    }
+    const digits = phoneDigits(value);
+    return digits.length === 10 || (digits.length === 12 && digits.startsWith('91'))
+      || (digits.length > 10 && digits.length <= 15);
+  },
+  'Enter a valid mobile number.',
+);
+
+export const brdLeadSchema = z.object({
+  name: z.string().trim().min(1, 'Name is required.').max(150, 'Use 150 characters or fewer.'),
+  email: z.string().trim().max(160, 'Use 160 characters or fewer.')
+      .refine((value) => value === '' || z.email().safeParse(value).success, 'Enter a valid email address.'),
+  phone: brdOptionalPhone,
+  company: z.string().trim().max(200, 'Use 200 characters or fewer.'),
+  sourceId: z.string().min(1, 'Lead Source is required.'),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH']),
+  assignTo: z.string(),
+  nextFollowup: z.string(),
+  site: z.string().trim().max(200, 'Use 200 characters or fewer.'),
+}).refine((values) => values.phone.trim() !== '' || values.email.trim() !== '', {
+  message: 'At least one of Email or Phone must be filled.',
+  path: ['phone'],
+}).refine((values) => {
+  if (!values.nextFollowup) {
+    return true;
+  }
+  return new Date(values.nextFollowup).getTime() >= Date.now() - 60_000;
+}, {
+  message: 'Next follow-up date cannot be in the past.',
+  path: ['nextFollowup'],
+});
+
+export type BrdLeadValues = z.infer<typeof brdLeadSchema>;
+
 export type LoginValues = z.infer<typeof loginSchema>;
 export type RegisterValues = z.infer<typeof registerSchema>;
 export type WorkspaceValues = z.infer<typeof workspaceSchema>;

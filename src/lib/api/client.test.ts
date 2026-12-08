@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, apiGet, apiPatch, apiPost } from './client';
-import { clearCsrfCookie, errorBody, mockApi, setCsrfCookie } from '../../test/fetchMock';
+import { ApiError, apiGet, apiPatch, apiPost, setCsrfToken } from './client';
+import { errorBody, mockApi } from '../../test/fetchMock';
 
 afterEach(() => {
-  clearCsrfCookie();
+  setCsrfToken(null);
   vi.unstubAllGlobals();
 });
 
@@ -17,9 +17,9 @@ describe('API client', () => {
     expect(calls[0]?.init?.credentials).toBe('include');
   });
 
-  it('attaches the CSRF cookie to mutating requests', async () => {
-    setCsrfCookie('csrf-from-cookie');
+  it('fetches the masked CSRF token once and attaches it to mutating requests', async () => {
     const { calls } = mockApi([
+      { method: 'GET', url: '/auth/csrf', body: { token: 'masked-csrf-token' } },
       { method: 'POST', url: '/workspaces', body: { id: 'w1' } },
       { method: 'PATCH', url: '/members/m1', body: { id: 'm1' } },
     ]);
@@ -27,13 +27,24 @@ describe('API client', () => {
     await apiPost('/workspaces', { name: 'Test' });
     await apiPatch('/members/m1', { action: 'ADMIN' });
 
-    expect((calls[0]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('csrf-from-cookie');
-    expect((calls[1]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('csrf-from-cookie');
-    expect(calls[0]?.init?.body).toBe(JSON.stringify({ name: 'Test' }));
+    expect(calls.filter((call) => call.url.endsWith('/auth/csrf'))).toHaveLength(1);
+    expect((calls[1]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('masked-csrf-token');
+    expect((calls[2]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('masked-csrf-token');
+    expect(calls[1]?.init?.body).toBe(JSON.stringify({ name: 'Test' }));
+  });
+
+  it('uses a CSRF token supplied by the session bootstrap', async () => {
+    setCsrfToken('session-csrf-token');
+    const { calls } = mockApi([{ method: 'POST', url: '/workspaces', body: { id: 'w1' } }]);
+
+    await apiPost('/workspaces', { name: 'Test' });
+
+    expect(calls).toHaveLength(1);
+    expect((calls[0]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('session-csrf-token');
   });
 
   it('throws a typed ApiError with server field errors', async () => {
-    setCsrfCookie();
+    setCsrfToken('test-csrf-token');
     mockApi([{ ...errorBody('VALIDATION_FAILED', 'Request validation failed.', 400, [
       { field: 'slug', message: 'Invalid slug' },
     ]), method: 'POST', url: '/workspaces' }]);

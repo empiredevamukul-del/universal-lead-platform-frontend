@@ -59,11 +59,3 @@ export function mockApi(routes: MockRoute[]): { calls: RecordedCall[]; fetchMock
 export function errorBody(code: string, message: string, status: number, fieldErrors: { field: string; message: string }[] = []) {
   return { status, body: { error: { code, message, fieldErrors, correlationId: 'test-correlation' } } };
 }
-
-export function setCsrfCookie(token = 'test-csrf-token') {
-  document.cookie = `XSRF-TOKEN=${token}; path=/`;
-}
-
-export function clearCsrfCookie() {
-  document.cookie = 'XSRF-TOKEN=; Max-Age=0; path=/';
-}
