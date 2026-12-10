@@ -1,7 +1,13 @@
 import type { ApiErrorBody, CsrfResponse } from './types';
 
 const API_BASE = '/api/v1';
+const CSRF_COOKIE = 'XSRF-TOKEN';
 const CSRF_HEADER = 'X-XSRF-TOKEN';
+
+function readCookie(name: string): string | null {
+  const match = document.cookie.split('; ').find((part) => part.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : null;
+}
 
 let csrfToken: string | null = null;
 let csrfTokenRequest: Promise<string> | null = null;
@@ -65,16 +71,23 @@ export function setCsrfToken(token: string | null): void {
   csrfToken = token;
 }
 
+export async function fetchCsrfToken(): Promise<string> {
+  const response = await rawRequest<CsrfResponse>('/auth/csrf');
+  csrfToken = response.token;
+  return response.token;
+}
+
 export async function getCsrfToken(): Promise<string> {
   if (csrfToken) {
     return csrfToken;
   }
+  const cookieToken = readCookie(CSRF_COOKIE);
+  if (cookieToken) {
+    csrfToken = cookieToken;
+    return cookieToken;
+  }
   if (!csrfTokenRequest) {
-    csrfTokenRequest = rawRequest<CsrfResponse>('/auth/csrf')
-      .then((response) => {
-        csrfToken = response.token;
-        return response.token;
-      })
+    csrfTokenRequest = fetchCsrfToken()
       .finally(() => {
         csrfTokenRequest = null;
       });
@@ -82,34 +95,45 @@ export async function getCsrfToken(): Promise<string> {
   return csrfTokenRequest;
 }
 
+function isCsrfRejection(error: unknown): boolean {
+  return error instanceof ApiError
+    && error.status === 403
+    && (error.code.toUpperCase().includes('CSRF') || error.message.toLowerCase().includes('csrf'));
+}
+
+async function csrfRequest<T>(path: string, method: string, body?: string): Promise<T> {
+  const send = (token: string) => rawRequest<T>(path, {
+    method,
+    headers: { [CSRF_HEADER]: token },
+    body,
+  });
+
+  try {
+    return await send(await getCsrfToken());
+  } catch (error) {
+    if (!isCsrfRejection(error)) {
+      throw error;
+    }
+    // The cached cookie token was rejected (for example after a session
+    // rotation). Fetch a fresh token and retry the mutation once.
+    return send(await fetchCsrfToken());
+  }
+}
+
 export async function apiGet<T>(path: string): Promise<T> {
   return rawRequest<T>(path);
 }
 
 export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
-  const csrfToken = await getCsrfToken();
-  return rawRequest<T>(path, {
-    method: 'POST',
-    headers: { [CSRF_HEADER]: csrfToken },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  return csrfRequest<T>(path, 'POST', body === undefined ? undefined : JSON.stringify(body));
 }
 
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
-  const csrfToken = await getCsrfToken();
-  return rawRequest<T>(path, {
-    method: 'PATCH',
-    headers: { [CSRF_HEADER]: csrfToken },
-    body: JSON.stringify(body),
-  });
+  return csrfRequest<T>(path, 'PATCH', JSON.stringify(body));
 }
 
 export async function apiDelete<T>(path: string): Promise<T> {
-  const csrfToken = await getCsrfToken();
-  return rawRequest<T>(path, {
-    method: 'DELETE',
-    headers: { [CSRF_HEADER]: csrfToken },
-  });
+  return csrfRequest<T>(path, 'DELETE');
 }
 
 async function errorFromResponse(response: Response): Promise<ApiError> {

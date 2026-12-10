@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, apiGet, apiPatch, apiPost, setCsrfToken } from './client';
-import { errorBody, mockApi } from '../../test/fetchMock';
+import { clearCsrfCookie, errorBody, mockApi, setCsrfCookie, type RecordedCall } from '../../test/fetchMock';
 
 afterEach(() => {
   setCsrfToken(null);
+  clearCsrfCookie();
   vi.unstubAllGlobals();
 });
 
@@ -41,6 +42,40 @@ describe('API client', () => {
 
     expect(calls).toHaveLength(1);
     expect((calls[0]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('session-csrf-token');
+  });
+
+  it('refreshes the CSRF token and retries a rejected mutation once', async () => {
+    setCsrfCookie('stale-csrf-token');
+    const { calls } = mockApi([
+      { method: 'GET', url: '/auth/csrf', body: { token: 'fresh-csrf-token' } },
+      {
+        method: 'POST',
+        url: '/workspaces',
+        status: (_call, index) => (index === 0 ? 403 : 201),
+        body: (_call: RecordedCall, index: number) => (index === 0
+          ? { error: { code: 'CSRF_INVALID', message: 'CSRF token is invalid.', fieldErrors: [], correlationId: 'test' } }
+          : { id: 'w1' }),
+      },
+    ]);
+
+    const result = await apiPost<{ id: string }>('/workspaces', { name: 'Test' });
+
+    expect(result.id).toBe('w1');
+    const posts = calls.filter((call) => call.init?.method === 'POST');
+    expect(posts).toHaveLength(2);
+    expect((posts[0]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('stale-csrf-token');
+    expect((posts[1]?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('fresh-csrf-token');
+    expect(calls.some((call) => call.url.endsWith('/auth/csrf'))).toBe(true);
+  });
+
+  it('does not retry a 403 that is not a CSRF rejection', async () => {
+    setCsrfCookie();
+    const { calls } = mockApi([
+      { ...errorBody('INVITATION_EMAIL_MISMATCH', 'This invitation belongs to another email.', 403), method: 'POST', url: '/invitations/t1/accept' },
+    ]);
+
+    await expect(apiPost('/invitations/t1/accept')).rejects.toBeInstanceOf(ApiError);
+    expect(calls.filter((call) => call.init?.method === 'POST')).toHaveLength(1);
   });
 
   it('throws a typed ApiError with server field errors', async () => {

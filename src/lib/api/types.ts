@@ -37,6 +37,16 @@ export interface InvitationResponse {
   expiresAt: string;
 }
 
+export interface InvitationPreviewResponse {
+  invitationId: string;
+  tenantId: string;
+  workspaceName: string;
+  workspaceSlug: string;
+  email: string;
+  role: string;
+  expiresAt: string;
+}
+
 export interface MemberResponse {
   membershipId: string | null;
   userId: string;

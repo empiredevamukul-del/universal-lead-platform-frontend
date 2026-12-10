@@ -5,6 +5,7 @@ export const queryKeys = {
   csrf: ['csrf'] as const,
   workspaces: ['workspaces'] as const,
   members: (tenantId: string) => ['members', tenantId] as const,
+  invitation: (token: string) => ['invitation', token] as const,
   audit: (tenantId: string, page: number) => ['audit', tenantId, page] as const,
   pipelines: ['pipelines'] as const,
   leads: (tenantId: string) => ['leads', tenantId] as const,

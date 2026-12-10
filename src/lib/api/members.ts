@@ -1,5 +1,5 @@
 import { apiGet, apiPatch, apiPost } from './client';
-import type { InvitationResponse, MemberResponse } from './types';
+import type { InvitationPreviewResponse, InvitationResponse, MemberResponse } from './types';
 
 export const membersApi = {
   list: () => apiGet<MemberResponse[]>('/members'),
@@ -8,5 +8,8 @@ export const membersApi = {
     apiPatch<MemberResponse>(`/members/${membershipId}`, { action, onLeave, checkedIn }),
   updateOwnAvailability: (onLeave: boolean | undefined, checkedIn: boolean | undefined) =>
     apiPatch<MemberResponse>('/members/me/availability', { onLeave, checkedIn }),
-  acceptInvitation: (token: string) => apiPost<MemberResponse>('/invitations/accept', { token }),
+  previewInvitation: (token: string) =>
+    apiGet<InvitationPreviewResponse>(`/invitations/${encodeURIComponent(token)}`),
+  acceptInvitation: (token: string) =>
+    apiPost<MemberResponse>(`/invitations/${encodeURIComponent(token)}/accept`),
 };

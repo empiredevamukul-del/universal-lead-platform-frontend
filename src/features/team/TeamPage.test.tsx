@@ -46,7 +46,9 @@ describe('TeamPage', () => {
     await user.click(screen.getByRole('button', { name: 'Create invitation' }));
 
     expect(calls.some((call) => call.url.endsWith('/members') && call.init?.method === 'POST')).toBe(true);
-    expect(await screen.findByText(/invite-token-123/)).toBeInTheDocument();
+    expect(await screen.findByText(/\/invitations\/accept\?token=invite-token-123/)).toBeInTheDocument();
+    const openLink = screen.getByRole('link', { name: 'Open link' });
+    expect(openLink.getAttribute('href')).toContain('/invitations/accept?token=invite-token-123');
   });
 
   it('hides management controls from employees', async () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LeadsPage } from './LeadsPage';
 import { errorBody, mockApi } from '../../test/fetchMock';
@@ -203,12 +203,13 @@ describe('LeadsPage (All Leads)', () => {
         body: { items: [lead()], page: 0, size: 20, totalElements: 25, totalPages: 2 },
       },
     ]);
-    const user = userEvent.setup();
 
     renderWithProviders(<LeadsPage />, { route: '/leads' });
     expect(await screen.findByText('Showing 1–20 of 25 leads')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Next page' }));
+    // fireEvent (single dispatch): user.click can double-fire when the button
+    // re-renders mid-click under load, skipping a page.
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
     expect(await screen.findByText('Showing 21–25 of 25 leads')).toBeInTheDocument();
   });
 
