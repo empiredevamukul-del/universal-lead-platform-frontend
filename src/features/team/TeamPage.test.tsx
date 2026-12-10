@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TeamPage } from './TeamPage';
-import { mockApi, setCsrfCookie } from '../../test/fetchMock';
+import { mockApi } from '../../test/fetchMock';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import type { SessionResponse } from '../../lib/api/types';
 
@@ -29,7 +29,6 @@ afterEach(() => {
 
 describe('TeamPage', () => {
   it('lists members and lets an owner create an invitation', async () => {
-    setCsrfCookie();
     const { calls } = mockApi([
       { method: 'GET', url: '/auth/session', body: session },
       { method: 'GET', url: '/members', body: [member] },

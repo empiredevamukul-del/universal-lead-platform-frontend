@@ -41,3 +41,16 @@ export function canAssignLeads(role: string | undefined): boolean {
 export function canDeleteLeads(role: string | undefined): boolean {
   return hasRole(role, 'ADMIN');
 }
+
+/** BRD Section 8: Admin/Owner manage sources, statuses and assignment rules. */
+export function canManageSettings(role: string | undefined): boolean {
+  return hasRole(role, 'ADMIN');
+}
+
+export function canImportLeads(role: string | undefined): boolean {
+  return hasRole(role, 'MANAGER');
+}
+
+export function canExportLeads(role: string | undefined): boolean {
+  return hasRole(role, 'MANAGER');
+}

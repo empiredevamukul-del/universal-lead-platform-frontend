@@ -1,7 +1,7 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../lib/api/auth';
-import { ApiError } from '../lib/api/client';
+import { ApiError, setCsrfToken } from '../lib/api/client';
 import type { SessionResponse } from '../lib/api/types';
 import { queryKeys } from '../lib/queryKeys';
 import { AuthContext, type AuthContextValue } from './authContext';
@@ -12,9 +12,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryKey: queryKeys.session,
     queryFn: async () => {
       try {
-        return await authApi.session();
+        const session = await authApi.session();
+        setCsrfToken(session.csrfToken);
+        return session;
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) {
+          setCsrfToken(null);
           return null;
         }
         throw error;
@@ -25,6 +28,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const setSession = useCallback((session: SessionResponse | null) => {
+    setCsrfToken(session?.csrfToken ?? null);
     queryClient.setQueryData(queryKeys.session, session);
     if (!session) {
       queryClient.clear();

@@ -3,7 +3,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { LoginPage } from './LoginPage';
-import { errorBody, mockApi, setCsrfCookie } from '../../test/fetchMock';
+import { errorBody, mockApi } from '../../test/fetchMock';
 import { renderWithProviders } from '../../test/renderWithProviders';
 import type { SessionResponse } from '../../lib/api/types';
 
@@ -27,9 +27,9 @@ afterEach(() => {
 
 describe('LoginPage', () => {
   it('logs in, stores the session and navigates to the active workspace', async () => {
-    setCsrfCookie();
     const { calls } = mockApi([
       { ...errorBody('AUTHENTICATION_REQUIRED', 'Authentication is required.', 401), method: 'GET', url: '/auth/session' },
+      { method: 'GET', url: '/auth/csrf', body: { token: 'csrf-from-endpoint' } },
       { method: 'POST', url: '/auth/login', body: session },
     ]);
     const user = userEvent.setup();
@@ -47,13 +47,13 @@ describe('LoginPage', () => {
 
     expect(await screen.findByText('Team screen')).toBeInTheDocument();
     const loginCall = calls.find((call) => call.url.endsWith('/auth/login'));
-    expect((loginCall?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('test-csrf-token');
+    expect((loginCall?.init?.headers as Headers).get('X-XSRF-TOKEN')).toBe('csrf-from-endpoint');
   });
 
   it('shows the server error when credentials are rejected', async () => {
-    setCsrfCookie();
     mockApi([
       { ...errorBody('AUTHENTICATION_REQUIRED', 'Authentication is required.', 401), method: 'GET', url: '/auth/session' },
+      { method: 'GET', url: '/auth/csrf', body: { token: 'csrf-from-endpoint' } },
       { ...errorBody('AUTHENTICATION_FAILED', 'Invalid email or password.', 401), method: 'POST', url: '/auth/login' },
     ]);
     const user = userEvent.setup();

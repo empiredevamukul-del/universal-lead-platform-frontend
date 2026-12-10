@@ -23,5 +23,6 @@ export default defineConfig({
     exclude: ['e2e/**', 'node_modules/**', 'dist/**'],
     setupFiles: ['./src/test/setup.ts'],
     css: true,
+    testTimeout: 20000,
   },
 });

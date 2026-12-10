@@ -4,8 +4,10 @@ import type { InvitationPreviewResponse, InvitationResponse, MemberResponse } fr
 export const membersApi = {
   list: () => apiGet<MemberResponse[]>('/members'),
   invite: (email: string, role: string) => apiPost<InvitationResponse>('/members', { email, role }),
-  update: (membershipId: string, action: string) =>
-    apiPatch<MemberResponse>(`/members/${membershipId}`, { action }),
+  update: (membershipId: string, action: string | null, onLeave?: boolean, checkedIn?: boolean) =>
+    apiPatch<MemberResponse>(`/members/${membershipId}`, { action, onLeave, checkedIn }),
+  updateOwnAvailability: (onLeave: boolean | undefined, checkedIn: boolean | undefined) =>
+    apiPatch<MemberResponse>('/members/me/availability', { onLeave, checkedIn }),
   previewInvitation: (token: string) =>
     apiGet<InvitationPreviewResponse>(`/invitations/${encodeURIComponent(token)}`),
   acceptInvitation: (token: string) =>
