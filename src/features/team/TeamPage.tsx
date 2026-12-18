@@ -97,6 +97,25 @@ export function TeamPage() {
         <Typography color="text.secondary">Members and roles in the active workspace.</Typography>
       </div>
 
+      <Grid container spacing={2}>
+        {[
+          { label: 'Total Users', value: members.data?.length ?? 0, icon: '👥' },
+          { label: 'Active', value: (members.data ?? []).filter((member) => member.status === 'ACTIVE').length, icon: '●' },
+          { label: 'Inactive', value: (members.data ?? []).filter((member) => member.status !== 'ACTIVE').length, icon: '●' },
+          { label: 'Total Roles', value: new Set((members.data ?? []).map((member) => member.role)).size, icon: '🛡' },
+        ].map((stat) => (
+          <Grid key={stat.label} size={{ xs: 6, md: 3 }}>
+            <Paper sx={{ p: 2 }}>
+              <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                <Box component="span" aria-hidden sx={{ mr: 0.5 }}>{stat.icon}</Box>
+                {stat.label}
+              </Typography>
+              <Typography sx={{ fontSize: 24, fontWeight: 700, lineHeight: 1.3 }}>{stat.value}</Typography>
+            </Paper>
+          </Grid>
+        ))}
+      </Grid>
+
       {actionError && <ErrorView message={actionError} />}
 
       {invitation && inviteLink && (
@@ -146,7 +165,21 @@ export function TeamPage() {
                     <Typography fontWeight={600}>{member.fullName}</Typography>
                     <Typography variant="body2" color="text.secondary">{member.email}</Typography>
                   </Box>
-                  <Chip label={member.role} size="small" />
+                  <Chip
+                    label={member.role}
+                    size="small"
+                    sx={{
+                      bgcolor: member.role === 'OWNER' ? '#ede9fe' : member.role === 'ADMIN' ? '#f3e8ff' : member.role === 'MANAGER' ? '#fef3c7' : member.role === 'EMPLOYEE' ? '#dbeafe' : '#f3f4f6',
+                      color: member.role === 'OWNER' ? '#6d28d9' : member.role === 'ADMIN' ? '#7e22ce' : member.role === 'MANAGER' ? '#92400e' : member.role === 'EMPLOYEE' ? '#1d4ed8' : '#374151',
+                    }}
+                  />
+                  <Chip
+                    label={member.status === 'ACTIVE' ? 'Active' : member.status === 'INACTIVE' ? 'Inactive' : member.status}
+                    size="small"
+                    sx={member.status === 'ACTIVE'
+                      ? { bgcolor: '#dcfce7', color: '#16a34a' }
+                      : { bgcolor: '#f3f4f6', color: '#6b7280' }}
+                  />
                   {mayManage && member.membershipId && member.userId !== session?.userId && (
                     <>
                       <FormControlLabel

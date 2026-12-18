@@ -198,7 +198,8 @@ function MultiSelectFilter({
         sx={{
           justifyContent: 'flex-start',
           minWidth: 170,
-          ...(selected.length > 0 ? { bgcolor: 'action.selected', fontWeight: 700 } : {}),
+          borderRadius: 999,
+          ...(selected.length > 0 ? { bgcolor: '#eaf4ff', borderColor: 'primary.main', color: 'primary.main', fontWeight: 700 } : {}),
         }}
       >
         {displayLabel} ▾
@@ -749,7 +750,11 @@ export function LeadsPage() {
           borderRadius: 999,
           minWidth: 132,
           '& .MuiSelect-select': { py: 0.4, px: 1.5, borderRadius: 999 },
-          ...(stage?.color ? { bgcolor: stage.color } : {}),
+          ...(stage?.color
+            ? { bgcolor: stage.color }
+            : stageType === 'LOST'
+              ? { bgcolor: '#fee2e2', color: '#b91c1c', fontWeight: 700, '& .MuiSelect-icon': { color: '#b91c1c' } }
+              : { bgcolor: '#eaf4ff', color: '#1a56db', fontWeight: 700, '& .MuiSelect-icon': { color: '#1a56db' } }),
         }}
       >
         {pipelineStages.map((option) => (
@@ -819,7 +824,7 @@ export function LeadsPage() {
                 variant="outlined"
                 aria-label="All dates"
                 onClick={(event) => setDateMenuAnchor(event.currentTarget)}
-                sx={{ minWidth: 170, justifyContent: 'flex-start', ...(datePreset ? { bgcolor: 'action.selected', fontWeight: 700 } : {}) }}
+                sx={{ minWidth: 170, justifyContent: 'flex-start', borderRadius: 999, ...(datePreset ? { bgcolor: '#eaf4ff', borderColor: 'primary.main', color: 'primary.main', fontWeight: 700 } : {}) }}
               >
                 {range.label} ▾
               </Button>
@@ -1010,7 +1015,7 @@ export function LeadsPage() {
                         <Button
                           variant="text"
                           onClick={() => navigate(`/leads/${lead.id}`)}
-                          sx={{ textTransform: 'none', justifyContent: 'flex-start', p: 0, minWidth: 0 }}
+                          sx={{ textTransform: 'none', justifyContent: 'flex-start', p: 0, minWidth: 0, fontWeight: 700, color: '#2563eb' }}
                         >
                           {lead.name}
                         </Button>

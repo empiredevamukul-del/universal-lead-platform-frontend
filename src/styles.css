@@ -8,12 +8,12 @@
 body {
   margin: 0;
   min-width: 320px;
-  background-color: #f4f7fb;
-  color: #1a2235;
+  background-color: #f3f4f6;
+  color: #111827;
 }
 
 a {
-  color: #4f6bed;
+  color: #1a56db;
   text-decoration: none;
 }
 a:hover {
