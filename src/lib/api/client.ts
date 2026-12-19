@@ -134,6 +134,10 @@ export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   return csrfRequest<T>(path, 'PATCH', JSON.stringify(body));
 }
 
+export async function apiPut<T>(path: string, body?: unknown): Promise<T> {
+  return csrfRequest<T>(path, 'PUT', body === undefined ? undefined : JSON.stringify(body));
+}
+
 export async function apiDelete<T>(path: string): Promise<T> {
   return csrfRequest<T>(path, 'DELETE');
 }

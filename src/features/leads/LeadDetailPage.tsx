@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import Alert from '@mui/material/Alert';
+import Avatar from '@mui/material/Avatar';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -11,6 +12,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
 import Grid from '@mui/material/Grid';
+import IconButton from '@mui/material/IconButton';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemText from '@mui/material/ListItemText';
@@ -19,20 +21,26 @@ import MenuItem from '@mui/material/MenuItem';
 import Paper from '@mui/material/Paper';
 import Snackbar from '@mui/material/Snackbar';
 import Stack from '@mui/material/Stack';
+import Tab from '@mui/material/Tab';
+import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useAuth } from '../../app/authContext';
 import { EmptyState, ErrorView, LoadingView } from '../../components/StateViews';
 import { ApiError } from '../../lib/api/client';
+import { caPartnersApi } from '../../lib/api/caPartners';
+import { clientsApi } from '../../lib/api/clients';
 import { leadsApi } from '../../lib/api/leads';
 import { sourcesApi } from '../../lib/api/lookups';
 import { membersApi } from '../../lib/api/members';
 import { pipelinesApi } from '../../lib/api/pipelines';
-import type { LeadDetailResponse, MemberResponse, PipelineResponse, SourceResponse } from '../../lib/api/types';
+import type { LeadActivityResponse, LeadDetailResponse, MemberResponse, PipelineResponse, SourceResponse } from '../../lib/api/types';
 import { canAssignLeads, canDeleteLeads, canReadLeads, canUpdateLead } from '../../lib/permissions';
 import { queryKeys } from '../../lib/queryKeys';
+import { ChangeStatusDialog } from './ChangeStatusDialog';
 import { LeadFormDialog } from './LeadFormDialog';
-import { formatDateIst, formatTimeIst } from '../../lib/formatDate';
+import { formatDateIst, formatFollowup, formatTimeIst } from '../../lib/formatDate';
+import { humanActivity } from './activityText';
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof ApiError ? error.message : fallback;
@@ -50,6 +58,63 @@ function localInputNow(): string {
   return date.toISOString().slice(0, 16);
 }
 
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const first = parts[0]?.[0] ?? '';
+  const second = parts[1]?.[0] ?? parts[0]?.[1] ?? '';
+  return (first + second).toUpperCase() || '?';
+}
+
+function sourceBadge(name: string | null | undefined): string {
+  if (!name) return '?';
+  if (/whatsapp/i.test(name)) return 'WA';
+  if (/facebook/i.test(name)) return 'f';
+  if (/instagram/i.test(name)) return 'IG';
+  if (/google/i.test(name)) return 'G';
+  if (/linkedin/i.test(name)) return 'in';
+  if (/india\s*mart/i.test(name)) return 'IM';
+  return name.slice(0, 2).toUpperCase();
+}
+
+function sourceBadgeColor(name: string | null | undefined): string {
+  const value = name ?? '';
+  if (/whatsapp/i.test(value)) return '#16a085';
+  if (/facebook/i.test(value)) return '#1877f2';
+  if (/instagram/i.test(value)) return '#e1306c';
+  if (/linkedin/i.test(value)) return '#0a66c2';
+  if (/google/i.test(value)) return '#4285f4';
+  return '#6b7280';
+}
+
+function activityIcon(action: string): string {
+  if (action.includes('NOTE')) return '✎';
+  if (action.includes('CALL')) return '☎';
+  if (action.includes('FOLLOW')) return '◷';
+  if (action.includes('ASSIGN')) return '◉';
+  if (action.includes('STAGE') || action.includes('STATUS')) return '⇄';
+  if (action.includes('CREATED')) return '+';
+  return '•';
+}
+
+function relativeTime(iso: string, nowMs: number): string {
+  const diffMs = Math.max(0, nowMs - new Date(iso).getTime());
+  const minutes = Math.floor(diffMs / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  const days = Math.floor(hours / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
+
+function formatMoney(value: string | null | undefined, currency: string): string | null {
+  if (!value) return null;
+  const amount = Number(value);
+  return Number.isFinite(amount)
+    ? `${currency} ${amount.toLocaleString('en-IN')}`
+    : `${currency} ${value}`;
+}
+
 export function LeadDetailPage() {
   const { leadId = '' } = useParams<{ leadId: string }>();
   const { session } = useAuth();
@@ -64,20 +129,22 @@ export function LeadDetailPage() {
   const [deleted, setDeleted] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
+  const [oppMenuAnchor, setOppMenuAnchor] = useState<HTMLElement | null>(null);
   const [followupOpen, setFollowupOpen] = useState(false);
   const [followupAt, setFollowupAt] = useState('');
   const [followupNote, setFollowupNote] = useState('');
   const [lostStageId, setLostStageId] = useState<string | null>(null);
+  const [statusPendingStageId, setStatusPendingStageId] = useState<string | null>(null);
+  const [statusConfirming, setStatusConfirming] = useState(false);
   const [lostReason, setLostReason] = useState('');
   const [noteText, setNoteText] = useState('');
+  const [detailTab, setDetailTab] = useState<'activity' | 'notes'>('activity');
   const [snackbar, setSnackbar] = useState<string | null>(null);
   const [renderNow] = useState(() => Date.now());
 
   const detail = useQuery<LeadDetailResponse>({
     queryKey: queryKeys.leadDetail(leadId),
     queryFn: () => leadsApi.get(leadId),
-    // Stop reading the lead as soon as a delete succeeds so the route transition
-    // does not refetch a resource that no longer exists.
     enabled: Boolean(leadId) && canReadLeads(role) && !deleted,
   });
 
@@ -97,6 +164,23 @@ export function LeadDetailPage() {
     queryKey: queryKeys.sources(tenantId),
     queryFn: sourcesApi.list,
     enabled: Boolean(tenantId),
+  });
+
+  const caPartners = useQuery({
+    queryKey: queryKeys.caPartners(tenantId),
+    queryFn: () => caPartnersApi.list({ page: 0, size: 100 }),
+    enabled: Boolean(tenantId),
+  });
+
+  const setReferredBy = useMutation({
+    mutationFn: (partnerId: string | null) => leadsApi.update(leadId, { referredByPartnerId: partnerId ?? undefined }),
+    onSuccess: async () => {
+      setSnackbar('Referred-by partner updated.');
+      await refresh();
+    },
+    onError: (error: unknown) => {
+      setActionError(errorMessage(error, 'Unable to update referred-by partner.'));
+    },
   });
 
   const refresh = async () => {
@@ -173,6 +257,18 @@ export function LeadDetailPage() {
     },
   });
 
+  const convertToClient = useMutation({
+    mutationFn: () => clientsApi.convertLead(leadId),
+    onSuccess: async () => {
+      setActionError(null);
+      setSnackbar('Lead converted to client.');
+      await refresh();
+    },
+    onError: (error: unknown) => {
+      setActionError(errorMessage(error, 'Unable to convert lead to client.'));
+    },
+  });
+
   if (!canReadLeads(role)) {
     return <Alert severity="info">Your role cannot view leads.</Alert>;
   }
@@ -213,11 +309,52 @@ export function LeadDetailPage() {
       setLostStageId(stageId);
       return;
     }
-    changeStage.mutate({ stageId });
+    setStatusPendingStageId(stageId);
+  };
+
+  const confirmStatusChange = async (note: string) => {
+    if (!statusPendingStageId) {
+      return;
+    }
+    setStatusConfirming(true);
+    try {
+      await leadsApi.changeStage(leadId, statusPendingStageId);
+      if (note) {
+        await leadsApi.addNote(leadId, note);
+      }
+      setStatusPendingStageId(null);
+      setActionError(null);
+      setSnackbar('Status updated.');
+      await refresh();
+    } catch (error) {
+      setActionError(errorMessage(error, 'Unable to change stage.'));
+    } finally {
+      setStatusConfirming(false);
+    }
   };
 
   const formAnswers = Object.entries(lead.formAnswers ?? {}).filter(([, value]) => value !== null && value !== '');
   const sourceName = lead.sourceName ?? detail.data.sourceName ?? null;
+  const campaignName = lead.campaignName ?? detail.data.campaignName ?? null;
+  const notes = activities.filter((activity) => activity.action === 'LEAD_NOTE');
+  const convertedStage = stageChoices.find((stage) => stage.stageType === 'CONVERTED');
+  const lostStage = stageChoices.find((stage) => stage.stageType === 'LOST');
+  const stepperStages = stageChoices.filter((stage) => stage.stageType !== 'LOST');
+  const expectedValue = lead.budgetMax ? formatMoney(lead.budgetMax, lead.currency) : formatMoney(lead.budgetMin, lead.currency);
+  const expectedRange = lead.budgetMin && lead.budgetMax && lead.budgetMin !== lead.budgetMax
+    ? `${formatMoney(lead.budgetMin, lead.currency)} – ${formatMoney(lead.budgetMax, lead.currency)}`
+    : expectedValue;
+  const priority = lead.priority ?? 'MEDIUM';
+  const priorityLabel = priority === 'MEDIUM'
+    ? 'Medium priority'
+    : priority === 'HIGH'
+      ? 'High priority'
+      : priority === 'LOW'
+        ? 'Low priority'
+        : `${priority.charAt(0)}${priority.slice(1).toLowerCase()} priority`;
+  const isFollowupToday = lead.nextFollowupAt
+    ? formatDateIst(lead.nextFollowupAt) === formatDateIst(new Date(renderNow).toISOString())
+    : false;
 
   const callLead = () => {
     if (lead.phone) {
@@ -226,36 +363,113 @@ export function LeadDetailPage() {
     }
   };
 
+  const openScheduleFollowup = () => {
+    setFollowupAt(localInputNow());
+    setFollowupNote('');
+    setFollowupOpen(true);
+  };
+
+  const actorLabel = (activity: LeadActivityResponse) => (
+    activity.actorUserId
+      ? ownerLabels.get(activity.actorUserId) ?? activity.actorUserId
+      : 'System'
+  );
+
+  const cardTitleSx = { fontSize: 14, fontWeight: 700, color: '#111827' } as const;
+
   return (
-    <Stack spacing={3}>
-      <div>
-        <Button size="small" onClick={() => navigate('/leads')}>← Back to leads</Button>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ md: 'flex-start' }} sx={{ mt: 1 }}>
-          <div>
-            <Typography variant="h4" component="h1">{lead.name}</Typography>
-            <Typography color="text.secondary">{pipelineName} · {stageName}</Typography>
-            <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 1 }}>
-              <Chip label={lead.status} size="small" />
-              <Chip label={`${stageName}`} size="small" color={isConverted ? 'success' : 'primary'} variant="outlined" />
-              <Chip label={`Priority: ${lead.priority ?? 'MEDIUM'}`} size="small" variant="outlined" />
-              {sourceName && <Chip label={sourceName} size="small" variant="outlined" />}
-            </Stack>
-          </div>
+    <Stack spacing={2.5}>
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        <Box
+          component="button"
+          onClick={() => navigate('/leads')}
+          sx={{
+            border: 0, background: 'none', padding: 0, cursor: 'pointer', font: 'inherit',
+            color: 'text.secondary', '&:hover': { color: 'primary.main', textDecoration: 'underline' },
+          }}
+        >
+          ← All leads
+        </Box>
+        {'  >  '}
+        <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>{lead.name}</Box>
+      </Typography>
+
+      <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} justifyContent="space-between" alignItems={{ md: 'flex-start' }}>
+          <Stack direction="row" spacing={2} alignItems="flex-start">
+            <Avatar sx={{ width: 52, height: 52, bgcolor: '#eaf4ff', color: '#2563eb', fontWeight: 700, fontSize: 18, flexShrink: 0 }}>
+              {initials(lead.name)}
+            </Avatar>
+            <Box>
+              <Typography variant="h5" component="h1">{lead.name}</Typography>
+              <Typography variant="body2" color="text.secondary">{`${pipelineName} · ${stageName}`}</Typography>
+              <Stack direction="row" spacing={1} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 1 }}>
+                <Chip
+                  label={stageName}
+                  size="small"
+                  sx={isConverted
+                    ? { bgcolor: '#dcfce7', color: '#16a34a', fontWeight: 600 }
+                    : stageType === 'LOST'
+                      ? { bgcolor: '#fee2e2', color: '#b91c1c', fontWeight: 600 }
+                      : { bgcolor: '#f3f4f6', color: '#374151', fontWeight: 600 }}
+                />
+                <Chip label={priorityLabel} size="small" sx={{ bgcolor: '#f3f4f6', color: '#374151', fontWeight: 600 }} />
+                {sourceName && (
+                  <Chip
+                    label={sourceName}
+                    size="small"
+                    avatar={<Box component="span" sx={{ fontWeight: 800, fontSize: 10, color: sourceBadgeColor(sourceName) }}>{sourceBadge(sourceName)}</Box>}
+                    sx={{ bgcolor: '#f3f4f6', color: '#374151', fontWeight: 600 }}
+                  />
+                )}
+              </Stack>
+            </Box>
+          </Stack>
           <Stack direction="row" spacing={1} sx={{ flexShrink: 0, flexWrap: 'wrap' }}>
             {lead.phone && (
-              <Button variant="outlined" size="small" onClick={callLead}>Call</Button>
+              <Button variant="outlined" size="small" onClick={callLead} sx={{ height: 36, borderRadius: 2 }} startIcon={<Box component="span" aria-hidden>☎</Box>}>
+                Call
+              </Button>
             )}
             {lead.phone && (
-              <Button variant="outlined" size="small" component="a" href={whatsappLink(lead.phone)} target="_blank" rel="noreferrer">
+              <Button
+                variant="outlined"
+                size="small"
+                component="a"
+                href={whatsappLink(lead.phone)}
+                target="_blank"
+                rel="noreferrer"
+                sx={{ height: 36, borderRadius: 2 }}
+                startIcon={<Box component="span" aria-hidden sx={{ color: '#16a085', fontWeight: 800, fontSize: 11 }}>WA</Box>}
+              >
                 WhatsApp
               </Button>
             )}
-            {lead.email && (
-              <Button variant="outlined" size="small" component="a" href={`mailto:${lead.email}`}>
+            {lead.email ? (
+              <Button
+                variant="outlined"
+                size="small"
+                component="a"
+                href={`mailto:${lead.email}`}
+                sx={{ height: 36, borderRadius: 2 }}
+                startIcon={<Box component="span" aria-hidden>✉</Box>}
+              >
+                Email
+              </Button>
+            ) : (
+              <Button variant="outlined" size="small" disabled sx={{ height: 36, borderRadius: 2 }} startIcon={<Box component="span" aria-hidden>✉</Box>}>
                 Email
               </Button>
             )}
-            <Button variant="outlined" size="small" onClick={(event) => setMenuAnchor(event.currentTarget)}>
+            <Button
+              variant="contained"
+              size="small"
+              sx={{ height: 36, borderRadius: 2 }}
+              onClick={() => document.getElementById('lead-opportunity')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+            >
+              + New opportunity
+            </Button>
+            <Button variant="outlined" size="small" sx={{ height: 36, borderRadius: 2 }} onClick={(event) => setMenuAnchor(event.currentTarget)}>
               More ▾
             </Button>
             <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
@@ -263,7 +477,7 @@ export function LeadDetailPage() {
                 <MenuItem onClick={() => { setMenuAnchor(null); setEditOpen(true); }}>Edit lead</MenuItem>
               )}
               {mayChangeStage && (
-                <MenuItem onClick={() => { setMenuAnchor(null); setFollowupAt(localInputNow()); setFollowupNote(''); setFollowupOpen(true); }}>
+                <MenuItem onClick={() => { setMenuAnchor(null); openScheduleFollowup(); }}>
                   Schedule follow-up
                 </MenuItem>
               )}
@@ -275,91 +489,205 @@ export function LeadDetailPage() {
             </Menu>
           </Stack>
         </Stack>
-      </div>
+
+        <Divider sx={{ my: 2 }} />
+
+        <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 2 }}>
+          <Box sx={{ flex: '1 1 150px', minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary" display="block">Assignee</Typography>
+            <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{ownerName}</Typography>
+          </Box>
+          <Box sx={{ flex: '1 1 150px', minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary" display="block">Next follow-up</Typography>
+            <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: overdue ? 'error.main' : 'inherit' }}>
+              {lead.nextFollowupAt ? (isFollowupToday ? 'Today' : formatFollowup(lead.nextFollowupAt)) : 'Nothing scheduled'}
+            </Typography>
+          </Box>
+          <Box sx={{ flex: '1 1 180px', minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary" display="block">Total expected value</Typography>
+            <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{expectedRange ?? 'No value yet'}</Typography>
+            <Typography variant="caption" color="text.secondary">1 opportunity</Typography>
+          </Box>
+          <Box sx={{ flex: '1 1 130px', minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary" display="block">Opportunities</Typography>
+            <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>
+              {isConverted ? 'Converted' : stageType === 'LOST' ? 'Lost' : '1 open'}
+            </Typography>
+          </Box>
+          <Box sx={{ flex: '1 1 170px', minWidth: 0 }}>
+            <Typography variant="caption" color="text.secondary" display="block">Added</Typography>
+            <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>
+              {formatDateIst(lead.createdAt)}
+              <Box component="span" sx={{ color: 'text.secondary', fontWeight: 400 }}> · {relativeTime(lead.createdAt, renderNow)}</Box>
+            </Typography>
+          </Box>
+        </Stack>
+      </Paper>
 
       {actionError && <ErrorView message={actionError} />}
 
       <Grid container spacing={3}>
-        <Grid size={{ xs: 12, md: 7 }}>
-          <Stack spacing={3}>
-            <Paper sx={{ p: 2 }}>
-              <Typography variant="h6" component="h2" gutterBottom>Assignment &amp; follow-up</Typography>
-              <Stack spacing={1}>
-                <Typography><strong>Assignee:</strong> {ownerName}</Typography>
-                <Typography sx={{ color: overdue ? 'error.main' : 'inherit', fontWeight: overdue ? 700 : 400 }}>
-                  <strong>Next follow-up:</strong>{' '}
-                  {lead.nextFollowupAt
-                    ? `${formatDateIst(lead.nextFollowupAt)}, ${formatTimeIst(lead.nextFollowupAt)}${overdue ? ' (overdue)' : ''}`
-                    : 'Not scheduled'}
-                </Typography>
-                {mayChangeStage && (
-                  <Box>
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => { setFollowupAt(localInputNow()); setFollowupNote(''); setFollowupOpen(true); }}
-                    >
-                      Schedule follow-up
-                    </Button>
+        <Grid size={{ xs: 12, md: 4 }}>
+          <Stack spacing={2.5}>
+            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+              <Typography sx={cardTitleSx} gutterBottom>Up next</Typography>
+              {lead.nextFollowupAt && !overdue ? (
+                <Stack spacing={1}>
+                  <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, p: 1.5 }}>
+                    <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>
+                      ◷ {formatFollowup(lead.nextFollowupAt)}
+                    </Typography>
+                    {lead.followUpNote && (
+                      <Typography variant="body2" color="text.secondary">{lead.followUpNote}</Typography>
+                    )}
                   </Box>
-                )}
-                {mayAssign && (
-                  <TextField
-                    select
-                    label="Assign owner"
-                    value={lead.ownerId ?? ''}
-                    disabled={assign.isPending}
-                    onChange={(event) => assign.mutate(event.target.value || null)}
-                    fullWidth
-                  >
-                    <MenuItem value="">Unassigned</MenuItem>
-                    {(members.data ?? []).map((member) => (
-                      <MenuItem key={member.userId} value={member.userId}>{member.fullName}</MenuItem>
-                    ))}
-                  </TextField>
-                )}
-              </Stack>
-            </Paper>
-
-            <Paper sx={{ p: 2 }}>
-              <Typography variant="h6" component="h2" gutterBottom>Up next</Typography>
-              {lead.nextFollowupAt ? (
-                <Stack spacing={0.5}>
-                  <Typography>
-                    📅 {formatDateIst(lead.nextFollowupAt)}, {formatTimeIst(lead.nextFollowupAt)}
-                    {overdue ? ' — overdue' : ''}
-                  </Typography>
-                  {lead.followUpNote && (
-                    <Typography variant="body2" color="text.secondary">{lead.followUpNote}</Typography>
+                  {mayChangeStage && (
+                    <Box>
+                      <Button size="small" variant="outlined" onClick={openScheduleFollowup}>
+                        Schedule follow-up
+                      </Button>
+                    </Box>
                   )}
                 </Stack>
               ) : (
-                <Typography color="text.secondary">No follow-up scheduled yet.</Typography>
+                <Stack spacing={1.5}>
+                  <Box sx={{ border: '1px dashed', borderColor: '#d1d5db', borderRadius: 2, p: 2, textAlign: 'center' }}>
+                    <Typography sx={{ fontWeight: 600, fontSize: 13.5 }}>Nothing scheduled</Typography>
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+                      Add a follow-up so this lead doesn&apos;t go cold.
+                    </Typography>
+                    {mayChangeStage && (
+                      <Button size="small" variant="outlined" sx={{ mt: 1.5 }} onClick={openScheduleFollowup}>
+                        + Add follow-up
+                      </Button>
+                    )}
+                  </Box>
+                  {lead.nextFollowupAt && overdue && (
+                    <Stack direction="row" spacing={1.25} alignItems="center">
+                      <Avatar sx={{ width: 32, height: 32, bgcolor: '#f3f4f6', color: 'text.secondary', fontSize: 14 }}>☎</Avatar>
+                      <Box sx={{ flex: 1, minWidth: 0 }}>
+                        <Typography sx={{ fontSize: 13, fontWeight: 600 }} noWrap>
+                          Call now: {lead.name}
+                        </Typography>
+                        <Typography variant="caption" color="text.secondary">
+                          {formatFollowup(lead.nextFollowupAt)}
+                        </Typography>
+                      </Box>
+                      <Chip label="Missed" size="small" sx={{ bgcolor: '#fee2e2', color: '#b91c1c', fontWeight: 700 }} />
+                    </Stack>
+                  )}
+                </Stack>
               )}
             </Paper>
 
-            <Paper sx={{ p: 2 }}>
-              <Typography variant="h6" component="h2" gutterBottom>Contact</Typography>
+            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+              <Typography sx={cardTitleSx} gutterBottom>Contact</Typography>
               <Stack spacing={1}>
-                <Typography><strong>Phone:</strong> {lead.phone ?? '—'}</Typography>
-                <Typography><strong>Email:</strong> {lead.email ?? '—'}</Typography>
-                <Typography><strong>Company:</strong> {lead.company ?? '—'}</Typography>
-                <Typography><strong>Site:</strong> {lead.site ?? '—'}</Typography>
-                <Typography><strong>Budget:</strong> {lead.budgetMin ?? '—'}–{lead.budgetMax ?? '—'} {lead.currency}</Typography>
-                <Typography><strong>Preferred location:</strong> {lead.preferredLocation ?? '—'}</Typography>
-                <Typography><strong>Created:</strong> {formatDateIst(lead.createdAt)}, {formatTimeIst(lead.createdAt)} IST</Typography>
-                <Typography><strong>Updated:</strong> {formatDateIst(lead.updatedAt)}, {formatTimeIst(lead.updatedAt)} IST</Typography>
-                {lead.lostReason && <Typography><strong>Lost reason:</strong> {lead.lostReason}</Typography>}
+                {lead.phone ? (
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Box component="span" sx={{ color: 'text.secondary', fontSize: 13 }}>☎</Box>
+                    <Typography
+                      component="a"
+                      href={`tel:${lead.phone}`}
+                      sx={{ fontSize: 13.5, color: '#2563eb', fontWeight: 600 }}
+                    >
+                      {lead.phone}
+                    </Typography>
+                  </Box>
+                ) : (
+                  <Typography variant="body2" color="text.secondary">No phone</Typography>
+                )}
+                {lead.email ? (
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Box component="span" sx={{ color: 'text.secondary', fontSize: 13 }}>✉</Box>
+                    <Typography
+                      component="a"
+                      href={`mailto:${lead.email}`}
+                      sx={{ fontSize: 13.5, color: '#2563eb', fontWeight: 600, wordBreak: 'break-all' }}
+                    >
+                      {lead.email}
+                    </Typography>
+                  </Box>
+                ) : (
+                  <Typography variant="body2" color="text.secondary">No email</Typography>
+                )}
+                <Box sx={{ pt: 0.5 }}>
+                  <Typography variant="caption" color="text.secondary" display="block">Interested in</Typography>
+                  <Stack direction="row" spacing={0.75} sx={{ mt: 0.5, flexWrap: 'wrap', rowGap: 0.75 }}>
+                    {lead.company && <Chip label={lead.company} size="small" sx={{ bgcolor: '#f3f4f6' }} />}
+                    {lead.preferredLocation && <Chip label={lead.preferredLocation} size="small" sx={{ bgcolor: '#f3f4f6' }} />}
+                    {!lead.company && !lead.preferredLocation && (
+                      <Typography variant="body2" color="text.secondary">—</Typography>
+                    )}
+                  </Stack>
+                </Box>
+                {lead.site && (
+                  <Typography variant="body2"><strong>Site:</strong> {lead.site}</Typography>
+                )}
+                {(lead.budgetMin || lead.budgetMax) && (
+                  <Typography variant="body2">
+                    <strong>Budget:</strong> {lead.budgetMin ?? '—'}–{lead.budgetMax ?? '—'} {lead.currency}
+                  </Typography>
+                )}
               </Stack>
             </Paper>
 
-            <Paper sx={{ p: 2 }}>
-              <Typography variant="h6" component="h2" gutterBottom>Where the lead came from</Typography>
-              <Stack spacing={1}>
-                <Typography><strong>Source:</strong> {sourceName ?? '—'}</Typography>
-                <Typography><strong>Campaign:</strong> {lead.campaignName ?? detail.data.campaignName ?? '—'}</Typography>
-                <Typography><strong>External reference:</strong> {lead.externalRef ?? '—'}</Typography>
-                <Typography><strong>Priority:</strong> {lead.priority ?? 'MEDIUM'}</Typography>
+            <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+              <Typography sx={cardTitleSx} gutterBottom>Where this lead came from</Typography>
+              <Grid container spacing={2}>
+                <Grid size={{ xs: 6 }}>
+                  <Typography variant="caption" color="text.secondary" display="block">Source</Typography>
+                  {sourceName ? (
+                    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, mt: 0.25 }}>
+                      <Box component="span" sx={{ fontWeight: 800, fontSize: 11, color: sourceBadgeColor(sourceName) }}>
+                        {sourceBadge(sourceName)}
+                      </Box>
+                      <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{sourceName}</Typography>
+                    </Box>
+                  ) : (
+                    <Typography variant="body2">—</Typography>
+                  )}
+                </Grid>
+                <Grid size={{ xs: 6 }}>
+                  <Typography variant="caption" color="text.secondary" display="block">Sub-source</Typography>
+                  <Typography sx={{ fontSize: 13.5, fontWeight: 600, mt: 0.25, wordBreak: 'break-word' }}>
+                    {campaignName ?? '—'}
+                  </Typography>
+                </Grid>
+              </Grid>
+              <Stack spacing={0.5} sx={{ mt: 1.5 }}>
+                <Typography variant="body2"><strong>Campaign:</strong> {campaignName ?? '—'}</Typography>
+                <Typography variant="body2"><strong>External reference:</strong> {lead.externalRef ?? '—'}</Typography>
+                <Typography variant="body2"><strong>Priority:</strong> {priorityLabel}</Typography>
+                {mayChangeStage && (
+                  <TextField
+                    select
+                    size="small"
+                    label="Referred by CA partner"
+                    fullWidth
+                    value={lead.referredByPartnerId ?? ''}
+                    disabled={setReferredBy.isPending}
+                    onChange={(event) => setReferredBy.mutate(event.target.value || null)}
+                    sx={{ mt: 1 }}
+                  >
+                    <MenuItem value="">None</MenuItem>
+                    {(caPartners.data?.items ?? []).map((partner) => (
+                      <MenuItem key={partner.id} value={partner.id}>
+                        {partner.name}
+                        {partner.firmName ? ` · ${partner.firmName}` : ''}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+                )}
+                <Typography variant="body2">
+                  <strong>Created:</strong> {formatDateIst(lead.createdAt)}, {formatTimeIst(lead.createdAt)} IST
+                </Typography>
+                <Typography variant="body2">
+                  <strong>Updated:</strong> {formatDateIst(lead.updatedAt)}, {formatTimeIst(lead.updatedAt)} IST
+                </Typography>
+                {lead.lostReason && (
+                  <Typography variant="body2" color="error.main"><strong>Lost reason:</strong> {lead.lostReason}</Typography>
+                )}
               </Stack>
               {formAnswers.length > 0 && (
                 <>
@@ -375,99 +703,271 @@ export function LeadDetailPage() {
                 </>
               )}
             </Paper>
+          </Stack>
+        </Grid>
 
-            <Paper sx={{ p: 2 }}>
-              <Typography variant="h6" component="h2" gutterBottom>Status</Typography>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
-                {stageChoices.map((stage) => (
+        <Grid size={{ xs: 12, md: 8 }}>
+          <Stack spacing={2.5}>
+            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }} id="lead-opportunity">
+              <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2}>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography sx={cardTitleSx}>Opportunity</Typography>
+                  <Typography sx={{ fontSize: 15, fontWeight: 700, mt: 1 }}>
+                    {expectedRange ?? 'No service yet'}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    Opened {formatDateIst(lead.createdAt)} · from {campaignName ?? sourceName ?? 'Unknown source'}
+                  </Typography>
+                  {!expectedRange && mayChangeStage && (
+                    <Button size="small" variant="outlined" sx={{ mt: 1 }} onClick={() => setEditOpen(true)}>
+                      + Choose service
+                    </Button>
+                  )}
+                </Box>
+                <Stack direction="row" spacing={1} sx={{ flexShrink: 0 }}>
                   <Button
-                    key={stage.id}
+                    variant="contained"
+                    color="success"
                     size="small"
-                    variant={stage.id === lead.stageId ? 'contained' : 'outlined'}
-                    color={stage.stageType === 'CONVERTED' ? 'success' : stage.stageType === 'LOST' ? 'error' : 'primary'}
-                    disabled={!mayChangeStage || isConverted || changeStage.isPending}
-                    onClick={() => requestStageChange(stage.id)}
+                    disabled={!mayChangeStage || isConverted || !convertedStage || changeStage.isPending || convertToClient.isPending}
+                    onClick={() => convertToClient.mutate()}
+                    sx={{ height: 36, borderRadius: 2, textTransform: 'none' }}
                   >
-                    {stage.name}
+                    {isConverted ? 'Converted' : 'Convert to client'}
                   </Button>
-                ))}
+                  <IconButton
+                    aria-label="Opportunity actions"
+                    onClick={(event) => setOppMenuAnchor(event.currentTarget)}
+                    sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, width: 36, height: 36, bgcolor: '#fff' }}
+                  >
+                    ⋯
+                  </IconButton>
+                  <Menu anchorEl={oppMenuAnchor} open={Boolean(oppMenuAnchor)} onClose={() => setOppMenuAnchor(null)}>
+                    {mayChangeStage && (
+                      <MenuItem onClick={() => { setOppMenuAnchor(null); setEditOpen(true); }}>Edit lead</MenuItem>
+                    )}
+                    {mayChangeStage && (
+                      <MenuItem onClick={() => { setOppMenuAnchor(null); openScheduleFollowup(); }}>
+                        Schedule follow-up
+                      </MenuItem>
+                    )}
+                    {mayDelete && (
+                      <MenuItem sx={{ color: 'error.main' }} onClick={() => { setOppMenuAnchor(null); setConfirmDelete(true); }}>
+                        Delete lead
+                      </MenuItem>
+                    )}
+                  </Menu>
+                </Stack>
+              </Stack>
+
+              <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 2.5 }}>
+                <Typography variant="caption" color="text.secondary">Stage · click to move</Typography>
+                {lostStage && mayChangeStage && stageType !== 'LOST' && !isConverted && (
+                  <Button
+                    size="small"
+                    color="error"
+                    onClick={() => requestStageChange(lostStage.id)}
+                    sx={{ textTransform: 'none', p: 0, minWidth: 0, fontWeight: 600 }}
+                  >
+                    Mark as lost
+                  </Button>
+                )}
+              </Stack>
+              <Stack direction="row" spacing={0.75} sx={{ mt: 1, flexWrap: 'wrap', rowGap: 0.75 }}>
+                {stepperStages.map((stage) => {
+                  const isCurrent = stage.id === lead.stageId;
+                  const isConvertedStage = stage.stageType === 'CONVERTED';
+                  return (
+                    <Button
+                      key={stage.id}
+                      size="small"
+                      disabled={!mayChangeStage || isConverted || changeStage.isPending}
+                      onClick={() => requestStageChange(stage.id)}
+                      sx={{
+                        borderRadius: 999, height: 30, px: 1.75, fontSize: 12.5, textTransform: 'none',
+                        ...(isCurrent
+                          ? isConvertedStage
+                            ? { bgcolor: '#16a34a', color: '#fff', fontWeight: 700, '&:hover': { bgcolor: '#15803d' } }
+                            : { bgcolor: '#2563eb', color: '#fff', fontWeight: 700, '&:hover': { bgcolor: '#1d4ed8' } }
+                          : isConvertedStage
+                            ? { border: '1px solid #86efac', color: '#16a34a', bgcolor: '#fff', fontWeight: 600 }
+                            : { border: '1px solid #d1d5db', color: '#374151', bgcolor: '#fff', fontWeight: 500, '&:hover': { borderColor: '#9ca3af', bgcolor: '#f9fafb' } }),
+                      }}
+                    >
+                      {stage.name}
+                    </Button>
+                  );
+                })}
               </Stack>
               {isConverted && (
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
                   Converted leads are read-only.
                 </Typography>
               )}
-              {mayChangeStage && (
-                <TextField
-                  select
-                  label="Change stage"
-                  value={lead.stageId}
-                  disabled={changeStage.isPending || isConverted}
-                  onChange={(event) => requestStageChange(event.target.value)}
-                  fullWidth
-                  sx={{ mt: 2 }}
-                >
-                  {stageChoices.map((stage) => (
-                    <MenuItem key={stage.id} value={stage.id}>{stage.name}</MenuItem>
-                  ))}
-                </TextField>
-              )}
-              {mayDelete && (
-                <Button color="error" sx={{ mt: 2 }} onClick={() => setConfirmDelete(true)}>Delete lead</Button>
-              )}
-            </Paper>
 
-            {mayChangeStage && (
-              <Paper sx={{ p: 2 }}>
-                <Typography variant="h6" component="h2" gutterBottom>Add note</Typography>
-                <Stack spacing={1.5}>
-                  <TextField
-                    label="Note"
-                    fullWidth
-                    multiline
-                    minRows={3}
-                    value={noteText}
-                    onChange={(event) => setNoteText(event.target.value)}
-                  />
-                  <Box>
-                    <Button
-                      variant="contained"
-                      size="small"
-                      disabled={!noteText.trim() || addNote.isPending}
-                      onClick={() => addNote.mutate()}
-                    >
-                      Add note
-                    </Button>
+              <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 2, bgcolor: '#f9fafb', px: 2, py: 1.5, mt: 2 }}>
+                <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap', rowGap: 1.5 }}>
+                  <Box sx={{ flex: '1 1 160px', minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary" display="block">Expected value</Typography>
+                    <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{expectedRange ?? 'No value yet'}</Typography>
+                  </Box>
+                  <Box sx={{ flex: '1 1 160px', minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary" display="block">Next follow-up</Typography>
+                    <Typography sx={{ fontSize: 13.5, fontWeight: 600, color: overdue ? 'error.main' : 'inherit' }}>
+                      {lead.nextFollowupAt ? formatFollowup(lead.nextFollowupAt) : 'Nothing scheduled'}
+                    </Typography>
+                  </Box>
+                  <Box sx={{ flex: '1 1 160px', minWidth: 0 }}>
+                    <Typography variant="caption" color="text.secondary" display="block">Assignee</Typography>
+                    <Typography sx={{ fontSize: 13.5, fontWeight: 600 }}>{ownerName}</Typography>
                   </Box>
                 </Stack>
-              </Paper>
-            )}
+              </Box>
+
+              <Stack direction="row" spacing={1.5} sx={{ mt: 2, flexWrap: 'wrap', rowGap: 1.5, alignItems: 'flex-start' }}>
+                {mayChangeStage && (
+                  <TextField
+                    select
+                    size="small"
+                    label="Change stage"
+                    value={lead.stageId}
+                    disabled={changeStage.isPending || isConverted}
+                    onChange={(event) => requestStageChange(event.target.value)}
+                    sx={{ minWidth: 210, flex: '1 1 210px' }}
+                  >
+                    {stageChoices.map((stage) => (
+                      <MenuItem key={stage.id} value={stage.id}>{stage.name}</MenuItem>
+                    ))}
+                  </TextField>
+                )}
+                {mayAssign && (
+                  <TextField
+                    select
+                    size="small"
+                    label="Assign owner"
+                    value={lead.ownerId ?? ''}
+                    disabled={assign.isPending}
+                    onChange={(event) => assign.mutate(event.target.value || null)}
+                    sx={{ minWidth: 210, flex: '1 1 210px' }}
+                  >
+                    <MenuItem value="">Unassigned</MenuItem>
+                    {(members.data ?? []).map((member) => (
+                      <MenuItem key={member.userId} value={member.userId}>{member.fullName}</MenuItem>
+                    ))}
+                  </TextField>
+                )}
+                {mayDelete && (
+                  <Button color="error" variant="text" size="small" onClick={() => setConfirmDelete(true)} sx={{ mt: 0.5 }}>
+                    Delete lead
+                  </Button>
+                )}
+              </Stack>
+            </Paper>
+
+            <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2 }}>
+              <Tabs
+                value={detailTab}
+                onChange={(_, value: 'activity' | 'notes') => setDetailTab(value)}
+                aria-label="Lead detail tabs"
+                sx={{ minHeight: 40 }}
+              >
+                <Tab
+                  value="activity"
+                  label={`Activity ${activities.length}`}
+                  sx={{ minHeight: 40, py: 0.5, whiteSpace: 'nowrap' }}
+                />
+                <Tab
+                  value="notes"
+                  label={`Notes ${notes.length}`}
+                  sx={{ minHeight: 40, py: 0.5, whiteSpace: 'nowrap' }}
+                />
+              </Tabs>
+              <Divider />
+
+              {detailTab === 'activity' && (
+                <Box sx={{ pt: 1 }}>
+                  {activities.length === 0 && (
+                    <EmptyState title="No activity yet" description="Changes to this lead will appear here." />
+                  )}
+                  {activities.length > 0 && (
+                    <List aria-label="Lead activity" disablePadding>
+                      {activities.map((activity) => (
+                        <ListItem key={activity.id} divider alignItems="flex-start" sx={{ px: 0.5, py: 1.25 }}>
+                          <Avatar sx={{ width: 30, height: 30, bgcolor: '#eaf4ff', color: '#2563eb', fontSize: 13, flexShrink: 0, mr: 1.5, mt: 0.25 }}>
+                            {activityIcon(activity.action)}
+                          </Avatar>
+                          <ListItemText
+                            primary={humanActivity(activity)}
+                            primaryTypographyProps={{ fontSize: 13.5, color: '#1f2937' }}
+                            secondary={`${actorLabel(activity)} · ${formatFollowup(activity.createdAt)}`}
+                            secondaryTypographyProps={{ fontSize: 12 }}
+                          />
+                        </ListItem>
+                      ))}
+                    </List>
+                  )}
+                </Box>
+              )}
+
+              {detailTab === 'notes' && (
+                <Box sx={{ pt: 2 }}>
+                  {mayChangeStage && (
+                    <Stack spacing={1.5} sx={{ mb: 2 }}>
+                      <TextField
+                        label="Note"
+                        fullWidth
+                        multiline
+                        minRows={3}
+                        placeholder="Add a note about this lead…"
+                        value={noteText}
+                        onChange={(event) => setNoteText(event.target.value)}
+                      />
+                      <Box>
+                        <Button
+                          variant="contained"
+                          size="small"
+                          disabled={!noteText.trim() || addNote.isPending}
+                          onClick={() => addNote.mutate()}
+                        >
+                          Add note
+                        </Button>
+                      </Box>
+                    </Stack>
+                  )}
+                  {notes.length === 0 ? (
+                    <Typography variant="body2" color="text.secondary">No notes yet.</Typography>
+                  ) : (
+                    <List aria-label="Lead notes" disablePadding>
+                      {notes.map((activity) => (
+                        <ListItem key={activity.id} divider alignItems="flex-start" sx={{ px: 0.5, py: 1.25 }}>
+                          <Avatar sx={{ width: 30, height: 30, bgcolor: '#fef3c7', color: '#92400e', fontSize: 13, flexShrink: 0, mr: 1.5, mt: 0.25 }}>
+                            ✎
+                          </Avatar>
+                          <ListItemText
+                            primary={activity.message ?? 'Note added'}
+                            primaryTypographyProps={{ fontSize: 13.5, color: '#1f2937' }}
+                            secondary={`${actorLabel(activity)} · ${formatFollowup(activity.createdAt)}`}
+                            secondaryTypographyProps={{ fontSize: 12 }}
+                          />
+                        </ListItem>
+                      ))}
+                    </List>
+                  )}
+                </Box>
+              )}
+            </Paper>
           </Stack>
         </Grid>
-
-        <Grid size={{ xs: 12, md: 5 }}>
-          <Paper sx={{ p: 2 }}>
-            <Typography variant="h6" component="h2" gutterBottom>Activity timeline</Typography>
-            {activities.length === 0 && (
-              <EmptyState title="No activity yet" description="Changes to this lead will appear here." />
-            )}
-            {activities.length > 0 && (
-              <List aria-label="Lead activity">
-                {activities.map((activity) => (
-                  <ListItem key={activity.id} divider alignItems="flex-start">
-                    <ListItemText
-                      primary={activity.message ?? activity.action}
-                      secondary={`${activity.actorUserId
-                        ? ownerLabels.get(activity.actorUserId) ?? activity.actorUserId
-                        : 'System'} · ${formatDateIst(activity.createdAt)}, ${formatTimeIst(activity.createdAt)}`}
-                    />
-                  </ListItem>
-                ))}
-              </List>
-            )}
-          </Paper>
-        </Grid>
       </Grid>
+
+      <ChangeStatusDialog
+        open={Boolean(statusPendingStageId)}
+        oldStatus={stageName}
+        newStatus={stageChoices.find((stage) => stage.id === statusPendingStageId)?.name ?? ''}
+        confirming={statusConfirming}
+        onClose={() => setStatusPendingStageId(null)}
+        onConfirm={(note) => { void confirmStatusChange(note); }}
+      />
 
       <Dialog open={Boolean(lostStageId)} onClose={() => setLostStageId(null)}>
         <DialogTitle>Mark as Lost</DialogTitle>

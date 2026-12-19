@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { LeadDetailPage } from './LeadDetailPage';
@@ -93,7 +93,7 @@ describe('LeadDetailPage', () => {
     expect(screen.getByText('anita@example.com')).toBeInTheDocument();
     const activityList = screen.getByRole('list', { name: 'Lead activity' });
     expect(activityList).toBeInTheDocument();
-    expect(within(activityList).getByText('LEAD_CREATED')).toBeInTheDocument();
+    expect(within(activityList).getByText('Lead created')).toBeInTheDocument();
     expect(within(activityList).getByText(/Manager User/)).toBeInTheDocument();
   });
 
@@ -110,8 +110,12 @@ describe('LeadDetailPage', () => {
 
     await user.click(screen.getByRole('combobox', { name: 'Change stage' }));
     await user.click(await screen.findByRole('option', { name: 'New' }));
+    await user.click(await screen.findByRole('button', { name: 'Update status' }));
     const stageCall = calls.find((call) => call.url.endsWith('/leads/lead-1/stage'));
     expect(JSON.parse(String(stageCall?.init?.body))).toEqual({ stageId: 's1' });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Update status' })).not.toBeInTheDocument();
+    });
 
     await user.click(screen.getByRole('combobox', { name: 'Assign owner' }));
     await user.click(await screen.findByRole('option', { name: 'Unassigned' }));

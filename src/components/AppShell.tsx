@@ -21,11 +21,12 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useAuth } from '../app/authContext';
 import { membersApi } from '../lib/api/members';
+import { whatsAppApi } from '../lib/api/whatsapp';
 import type { MemberResponse } from '../lib/api/types';
-import { canManageSettings, canReadAudit } from '../lib/permissions';
+import { canManageAttendance, canManageSettings, canReadAudit, canViewMarketing } from '../lib/permissions';
 import { queryKeys } from '../lib/queryKeys';
 
-const DRAWER_WIDTH = 240;
+const DRAWER_WIDTH = 232;
 
 interface NavItem {
   to: string;
@@ -41,7 +42,19 @@ const NAV: NavItem[] = [
   { to: '/assignment-rules', label: 'Assignment Rules', icon: '⇄', section: 'Lead Management' },
   { to: '/settings/lead-statuses', label: 'Lead Statuses', icon: '◔', section: 'Lead Management' },
   { to: '/settings/lead-sources', label: 'Lead Sources', icon: '◎', section: 'Lead Management' },
+  { to: '/follow-ups', label: 'Follow-ups', icon: '◷', section: 'CRM & Clients' },
+  { to: '/clients', label: 'Clients', icon: '👥', section: 'CRM & Clients' },
+  { to: '/ca-partners', label: 'CA Partners', icon: '⚖', section: 'CRM & Clients' },
+  { to: '/performance-marketing', label: 'Performance Marketing', icon: '▥', section: 'Marketing' },
+  { to: '/social-media', label: 'Social Media Marketing', icon: '✦', section: 'Marketing' },
+  { to: '/email-marketing', label: 'Email Marketing', icon: '✉', section: 'Marketing' },
+  { to: '/visiting-cards', label: 'Visiting Cards', icon: '▣', section: 'Marketing' },
+  { to: '/whatsapp/inbox', label: 'WhatsApp Inbox', icon: '💬', section: 'WhatsApp' },
+  { to: '/whatsapp/settings', label: 'WhatsApp Settings', icon: '⚙', section: 'WhatsApp' },
+  { to: '/whatsapp/automations', label: 'WhatsApp Automations', icon: '⇄', section: 'WhatsApp' },
+  { to: '/whatsapp/templates', label: 'WhatsApp Templates', icon: '▤', section: 'WhatsApp' },
   { to: '/team', label: 'Team', icon: '👥', section: 'Team' },
+  { to: '/attendance', label: 'Attendance Management', icon: '☑', section: 'Team' },
   { to: '/audit', label: 'Audit', icon: '☰', section: 'Admin & Support' },
 ];
 
@@ -57,6 +70,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const [actionsAnchor, setActionsAnchor] = useState<HTMLElement | null>(null);
+  const [bellAnchor, setBellAnchor] = useState<HTMLElement | null>(null);
   const [searchValue, setSearchValue] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const { session, logout } = useAuth();
@@ -73,6 +87,13 @@ export function AppShell({ children }: { children: ReactNode }) {
       item.to === '/assignment-rules' || item.to === '/integrations'
       || item.to === '/settings/lead-sources' || item.to === '/settings/lead-statuses'
     ) return canManageSettings(role);
+    if (
+      item.to === '/performance-marketing' || item.to === '/social-media' || item.to === '/email-marketing'
+    ) return canViewMarketing(role);
+    if (item.to === '/attendance') return canManageAttendance(role);
+    if (
+      item.to === '/whatsapp/settings' || item.to === '/whatsapp/templates' || item.to === '/whatsapp/automations'
+    ) return canViewMarketing(role);
     return true;
   });
 
@@ -92,6 +113,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     queryFn: membersApi.list,
     enabled: Boolean(tenantId),
   });
+  const whatsappUnread = useQuery({
+    queryKey: queryKeys.whatsappUnread(tenantId),
+    queryFn: whatsAppApi.unreadCount,
+    enabled: Boolean(tenantId),
+    refetchInterval: 10_000,
+  });
   const me = members.data?.find((member) => member.userId === session?.userId);
   const availability = useMutation({
     mutationFn: (input: { onLeave?: boolean; checkedIn?: boolean }) =>
@@ -105,6 +132,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     setMenuAnchor(null);
     await logout();
     navigate('/login', { replace: true });
+  }
+
+  function toggleFullscreen() {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void document.documentElement.requestFullscreen().catch(() => undefined);
+    }
   }
 
   function handleSearchSubmit(event: FormEvent) {
@@ -137,8 +172,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Typography variant="subtitle1" fontWeight={800} noWrap sx={{ lineHeight: 1.2, letterSpacing: '-0.01em' }}>
             LeadFlow
           </Typography>
-          <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontSize: 11, lineHeight: 1.3 }}>
-            Manage smarter, grow faster
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', fontSize: 11, lineHeight: 1.3 }}>
+            Grow faster
           </Typography>
         </Box>
       </Toolbar>
@@ -159,12 +194,22 @@ export function AppShell({ children }: { children: ReactNode }) {
                     component={NavLink}
                     to={item.to}
                     onClick={() => setMobileOpen(false)}
-                    sx={{ gap: 1.25, py: 1 }}
+                    sx={{ gap: 1, py: 1, px: 1 }}
                   >
-                    <Box component="span" aria-hidden sx={{ width: 22, textAlign: 'center', fontSize: 16, lineHeight: 1, color: 'inherit', opacity: 0.9 }}>
+                    <Box component="span" aria-hidden sx={{ width: 18, flexShrink: 0, textAlign: 'center', fontSize: 14, lineHeight: 1, color: 'inherit', opacity: 0.9 }}>
                       {item.icon}
                     </Box>
-                    <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: 14, fontWeight: 500 }} />
+                    <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: 12.5, fontWeight: 500, noWrap: true }} />
+                    {item.to === '/whatsapp/inbox' && (whatsappUnread.data?.count ?? 0) > 0 && (
+                      <Box
+                        sx={{
+                          minWidth: 20, height: 20, borderRadius: 999, bgcolor: '#dc2626', color: '#fff',
+                          fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', px: 0.5, flexShrink: 0,
+                        }}
+                      >
+                        {whatsappUnread.data!.count}
+                      </Box>
+                    )}
                   </ListItemButton>
                 </ListItem>
               ))}
@@ -291,6 +336,20 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Button>
             </Tooltip>
           )}
+          <Tooltip title="Toggle full screen">
+            <IconButton aria-label="Toggle full screen" onClick={toggleFullscreen} sx={{ color: 'text.secondary' }}>
+              <Box component="span" sx={{ fontSize: 16, lineHeight: 1 }}>⛶</Box>
+            </IconButton>
+          </Tooltip>
+          <IconButton aria-label="Notifications" onClick={(event) => setBellAnchor(event.currentTarget)} sx={{ color: 'text.secondary' }}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+              <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            </svg>
+          </IconButton>
+          <Menu anchorEl={bellAnchor} open={Boolean(bellAnchor)} onClose={() => setBellAnchor(null)}>
+            <MenuItem disabled>No notifications</MenuItem>
+          </Menu>
           <Box onClick={(event) => setMenuAnchor(event.currentTarget)} sx={{ display: 'flex', alignItems: 'center', gap: 1, cursor: 'pointer', ml: 0.5 }}>
             <Avatar sx={{ width: 36, height: 36, bgcolor: 'primary.main', fontSize: 13, fontWeight: 700 }}>
               {initials(session?.fullName)}

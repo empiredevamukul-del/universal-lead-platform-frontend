@@ -70,6 +70,7 @@ export const brdLeadSchema = z.object({
   assignTo: z.string(),
   nextFollowup: z.string(),
   site: z.string().trim().max(200, 'Use 200 characters or fewer.'),
+  referredByPartnerId: z.string(),
 }).refine((values) => values.phone.trim() !== '' || values.email.trim() !== '', {
   message: 'At least one of Email or Phone must be filled.',
   path: ['phone'],

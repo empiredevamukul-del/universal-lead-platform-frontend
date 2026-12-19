@@ -8,7 +8,7 @@ import { AuthProvider } from './app/AuthProvider';
 import { QueryProvider } from './app/QueryProvider';
 import './styles.css';
 
-const primary = '#1a56db';
+const primary = '#2563eb';
 const theme = createTheme({
   palette: {
     mode: 'light',
@@ -67,7 +67,7 @@ const theme = createTheme({
           borderBottom: '1px solid #e5e7eb',
           whiteSpace: 'nowrap',
         },
-        body: { borderBottom: '1px solid #eef0f3', fontSize: 14, color: '#374151' },
+        body: { borderBottom: '1px solid #eef0f3', fontSize: 13.5, color: '#374151', padding: '10px 16px' },
       },
     },
     MuiTableRow: {
@@ -114,7 +114,6 @@ const theme = createTheme({
           '&.active': {
             backgroundColor: '#eaf4ff',
             color: primary,
-            boxShadow: 'inset 3px 0 0 ' + primary,
             '& .MuiListItemText-primary': { fontWeight: 700 },
           },
         },

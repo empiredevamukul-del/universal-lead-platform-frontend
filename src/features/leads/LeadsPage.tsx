@@ -61,6 +61,7 @@ import {
 import { formatDateIst, formatFollowup, formatTimeIst } from '../../lib/formatDate';
 import { queryKeys } from '../../lib/queryKeys';
 import { BulkImportDialog } from './BulkImportDialog';
+import { ChangeStatusDialog } from './ChangeStatusDialog';
 import { LeadFormDialog } from './LeadFormDialog';
 
 const UNASSIGNED_OPTION = '__unassigned__';
@@ -162,13 +163,14 @@ interface MultiOption {
   label: string;
 }
 
-function MultiSelectFilter({
+export function MultiSelectFilter({
   label,
   allLabel,
   options,
   selected,
   onChange,
   searchable = false,
+  icon,
 }: {
   label: string;
   allLabel: string;
@@ -176,6 +178,7 @@ function MultiSelectFilter({
   selected: string[];
   onChange: (next: string[]) => void;
   searchable?: boolean;
+  icon?: string;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [query, setQuery] = useState('');
@@ -197,11 +200,15 @@ function MultiSelectFilter({
         onClick={(event) => setAnchor(event.currentTarget)}
         sx={{
           justifyContent: 'flex-start',
-          minWidth: 170,
-          borderRadius: 999,
+          height: 36,
+          px: 1.5,
+          fontSize: 13,
+          borderRadius: 1,
+          bgcolor: '#fff',
           ...(selected.length > 0 ? { bgcolor: '#eaf4ff', borderColor: 'primary.main', color: 'primary.main', fontWeight: 700 } : {}),
         }}
       >
+        {icon && <Box component="span" sx={{ mr: 0.75, fontSize: 13, lineHeight: 1, color: 'text.secondary' }}>{icon}</Box>}
         {displayLabel} ▾
       </Button>
       <Menu anchorEl={anchor} open={Boolean(anchor)} onClose={() => setAnchor(null)}>
@@ -291,6 +298,7 @@ export function LeadsPage() {
   const [customTo, setCustomTo] = useState(initial.customTo);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [viewMode, setViewMode] = useState<'table' | 'board'>('table');
   const [addOpen, setAddOpen] = useState(false);
   const [editLead, setEditLead] = useState<LeadResponse | null>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -304,6 +312,8 @@ export function LeadsPage() {
   const [followupNote, setFollowupNote] = useState('');
   const [deleteLead, setDeleteLead] = useState<LeadResponse | null>(null);
   const [lostPending, setLostPending] = useState<{ lead: LeadResponse; stageId: string } | null>(null);
+  const [statusPending, setStatusPending] = useState<{ lead: LeadResponse; stageId: string } | null>(null);
+  const [statusConfirming, setStatusConfirming] = useState(false);
   const [lostReason, setLostReason] = useState('');
   const [bulkKind, setBulkKind] = useState<'assign' | 'status' | 'followup' | 'delete' | null>(null);
   const [bulkOwner, setBulkOwner] = useState<string>('');
@@ -388,6 +398,13 @@ export function LeadsPage() {
     refetchInterval: 60_000,
   });
 
+  const boardLeads = useQuery({
+    queryKey: queryKeys.leadList(tenantId, { ...params, page: 0, size: 100 }),
+    queryFn: () => leadsApi.list({ ...params, page: 0, size: 100 }),
+    enabled: Boolean(tenantId) && canReadLeads(role) && viewMode === 'board',
+    placeholderData: (previous) => previous,
+  });
+
   const pipelines = useQuery<PipelineResponse[]>({
     queryKey: queryKeys.pipelines,
     queryFn: pipelinesApi.list,
@@ -439,6 +456,15 @@ export function LeadsPage() {
     () => new Map(stageOptions.map((stage) => [stage.id, stage])),
     [stageOptions],
   );
+
+  const boardStages = (pipelines.data?.[0]?.stages ?? [])
+    .slice()
+    .sort((a, b) => a.position - b.position)
+    .map((stage) => stageOptions.find((option) => option.id === stage.id) ?? {
+      id: stage.id, label: stage.name, pipelineId: stage.pipelineId, name: stage.name,
+      stageType: stage.stageType ?? 'OPEN', color: stage.color ?? null,
+    });
+  const boardLeadItems = boardLeads.data?.items ?? [];
 
   const memberBaseOptions: MultiOption[] = (members.data ?? [])
     .filter((member) => !isEmployee || member.userId === session?.userId)
@@ -573,7 +599,28 @@ export function LeadsPage() {
       setLostPending({ lead, stageId });
       return;
     }
-    changeStage.mutate({ lead, stageId });
+    setStatusPending({ lead, stageId });
+  };
+
+  const confirmStatusChange = async (note: string) => {
+    if (!statusPending) {
+      return;
+    }
+    const { lead, stageId } = statusPending;
+    setStatusConfirming(true);
+    try {
+      await leadsApi.changeStage(lead.id, stageId);
+      if (note) {
+        await leadsApi.addNote(lead.id, note);
+      }
+      setStatusPending(null);
+      setSnackbar({ message: 'Status updated.', severity: 'success' });
+      await refreshLeads();
+    } catch (error) {
+      showError(error, 'Unable to change status.');
+    } finally {
+      setStatusConfirming(false);
+    }
   };
 
   const exportBody = (leadIds?: string[]) => ({
@@ -739,6 +786,22 @@ export function LeadsPage() {
     }
     const mayChange = canUpdateLead(role, lead.ownerId === session?.userId);
     const pipelineStages = stageOptions.filter((option) => option.pipelineId === lead.pipelineId);
+    const stageNameLower = stageName.trim().toLowerCase();
+    const semanticStyle = stageType === 'LOST'
+      ? { bgcolor: '#fee2e2', color: '#b91c1c' }
+      : stageNameLower === 'new'
+        ? { bgcolor: '#f3f4f6', color: '#374151' }
+        : stageNameLower === 'prospect'
+          ? { bgcolor: '#ede9fe', color: '#6d28d9' }
+          : stageNameLower.includes('qualified')
+            ? { bgcolor: '#dbeafe', color: '#1d4ed8' }
+            : stageNameLower.includes('proposal') || stageNameLower.includes('quotation')
+              ? { bgcolor: '#ffedd5', color: '#9a3412' }
+              : stageNameLower.includes('negotiat')
+                ? { bgcolor: '#fce7f3', color: '#9d174d' }
+                : stageNameLower.includes('call') || stageNameLower.includes('contacted') || stageNameLower === 'rnr'
+                  ? { bgcolor: '#fef3c7', color: '#92400e' }
+                  : null;
     return (
       <Select
         size="small"
@@ -749,12 +812,13 @@ export function LeadsPage() {
         sx={{
           borderRadius: 999,
           minWidth: 132,
-          '& .MuiSelect-select': { py: 0.4, px: 1.5, borderRadius: 999 },
-          ...(stage?.color
-            ? { bgcolor: stage.color }
-            : stageType === 'LOST'
-              ? { bgcolor: '#fee2e2', color: '#b91c1c', fontWeight: 700, '& .MuiSelect-icon': { color: '#b91c1c' } }
-              : { bgcolor: '#eaf4ff', color: '#1a56db', fontWeight: 700, '& .MuiSelect-icon': { color: '#1a56db' } }),
+          '& .MuiSelect-select': { py: 0.4, px: 1.5, borderRadius: 999, fontSize: 13, fontWeight: 600 },
+          fontWeight: 600,
+          ...(semanticStyle
+            ? { ...semanticStyle, '& .MuiSelect-icon': { color: semanticStyle.color } }
+            : stage?.color
+              ? { bgcolor: stage.color }
+              : { bgcolor: '#f3f4f6', color: '#374151', '& .MuiSelect-icon': { color: '#374151' } }),
         }}
       >
         {pipelineStages.map((option) => (
@@ -802,15 +866,20 @@ export function LeadsPage() {
         </Stack>
       </Stack>
 
-      <Paper sx={{ p: 2 }}>
-        <Stack spacing={2}>
+      <Stack direction="row" spacing={1.25} sx={{ flexWrap: 'wrap', rowGap: 1, alignItems: 'center' }}>
           <TextField
-            label="Search leads"
+            size="small"
             placeholder="Search by name, email or phone…"
             value={searchInput}
             onChange={(event) => setSearchInput(event.target.value)}
-            fullWidth
+            inputProps={{ 'aria-label': 'Search leads' }}
+            sx={{ flex: '1 1 260px', maxWidth: 380, '& .MuiOutlinedInput-root': { height: 36, borderRadius: 1, bgcolor: '#fff', fontSize: 13 } }}
             InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <Box component="span" sx={{ color: 'text.secondary', fontSize: 15, lineHeight: 1 }}>⌕</Box>
+                </InputAdornment>
+              ),
               endAdornment: searchInput ? (
                 <InputAdornment position="end">
                   <IconButton aria-label="Clear search" size="small" onClick={() => setSearchInput('')}>×</IconButton>
@@ -818,14 +887,14 @@ export function LeadsPage() {
               ) : undefined,
             }}
           />
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
             <span>
               <Button
                 variant="outlined"
                 aria-label="All dates"
                 onClick={(event) => setDateMenuAnchor(event.currentTarget)}
-                sx={{ minWidth: 170, justifyContent: 'flex-start', borderRadius: 999, ...(datePreset ? { bgcolor: '#eaf4ff', borderColor: 'primary.main', color: 'primary.main', fontWeight: 700 } : {}) }}
+                sx={{ height: 36, px: 1.5, fontSize: 13, justifyContent: 'flex-start', borderRadius: 1, bgcolor: '#fff', ...(datePreset ? { bgcolor: '#eaf4ff', borderColor: 'primary.main', color: 'primary.main', fontWeight: 700 } : {}) }}
               >
+                <Box component="span" sx={{ mr: 0.75, fontSize: 13, lineHeight: 1, color: 'text.secondary' }}>◷</Box>
                 {range.label} ▾
               </Button>
               <Menu anchorEl={dateMenuAnchor} open={Boolean(dateMenuAnchor)} onClose={() => setDateMenuAnchor(null)}>
@@ -869,6 +938,7 @@ export function LeadsPage() {
               </Menu>
             </span>
             <MultiSelectFilter
+              icon="◎"
               label="All sources"
               allLabel="All sources"
               options={(sources.data ?? []).filter((s) => s.active).map((s) => ({ id: s.id, label: s.name }))}
@@ -876,6 +946,7 @@ export function LeadsPage() {
               onChange={changeSources}
             />
             <MultiSelectFilter
+              icon="⚑"
               label="All statuses"
               allLabel="All statuses"
               options={stageOptions.map((stage) => ({ id: stage.id, label: stage.label }))}
@@ -883,6 +954,7 @@ export function LeadsPage() {
               onChange={(next) => { setStageIds(next); setPage(0); }}
             />
             <MultiSelectFilter
+              icon="◉"
               label="All assignees"
               allLabel="All assignees"
               searchable
@@ -898,6 +970,7 @@ export function LeadsPage() {
               }}
             />
             <MultiSelectFilter
+              icon="◔"
               label="All campaigns"
               allLabel="All campaigns"
               searchable
@@ -908,17 +981,15 @@ export function LeadsPage() {
             {hasActiveFilters && (
               <Button color="primary" onClick={clearFilters}>Clear filters</Button>
             )}
-          </Stack>
-          {importBatchId && (
-            <Stack direction="row" alignItems="center" spacing={1}>
-              <Chip
-                label="Imported leads (this batch)"
-                onDelete={() => { setImportBatchId(''); setPage(0); }}
-              />
-            </Stack>
-          )}
+      </Stack>
+      {importBatchId && (
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Chip
+            label="Imported leads (this batch)"
+            onDelete={() => { setImportBatchId(''); setPage(0); }}
+          />
         </Stack>
-      </Paper>
+      )}
 
       <Stack direction={{ xs: 'column', md: 'row' }} justifyContent="space-between" alignItems={{ md: 'center' }} spacing={1}>
         <Tabs
@@ -932,6 +1003,40 @@ export function LeadsPage() {
           <Tab value="converted" label="Converted" />
           <Tab value="lost" label="Lost" />
         </Tabs>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
+          <Box sx={{ display: 'flex', border: '1px solid', borderColor: 'divider', borderRadius: 1, overflow: 'hidden', bgcolor: '#fff' }}>
+            <Button
+              size="small"
+              onClick={() => setViewMode('table')}
+              sx={{
+                borderRadius: 0, px: 1.5, height: 34, fontSize: 13, textTransform: 'none',
+                bgcolor: viewMode === 'table' ? '#eaf4ff' : 'transparent',
+                color: viewMode === 'table' ? 'primary.main' : 'text.secondary', fontWeight: viewMode === 'table' ? 700 : 500,
+              }}
+            >
+              ▦ Table view
+            </Button>
+            <Button
+              size="small"
+              onClick={() => setViewMode('board')}
+              sx={{
+                borderRadius: 0, px: 1.5, height: 34, fontSize: 13, textTransform: 'none',
+                bgcolor: viewMode === 'board' ? '#eaf4ff' : 'transparent',
+                color: viewMode === 'board' ? 'primary.main' : 'text.secondary', fontWeight: viewMode === 'board' ? 700 : 500,
+              }}
+            >
+              ▥ Board view
+            </Button>
+          </Box>
+          <IconButton
+            aria-label="Lead settings"
+            title="Lead statuses"
+            onClick={() => navigate('/settings/lead-statuses')}
+            sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, bgcolor: '#fff', width: 36, height: 36, color: 'text.secondary', fontSize: 16 }}
+          >
+            ⚙
+          </IconButton>
+        </Stack>
       </Stack>
 
       {selectedIds.length > 0 && (
@@ -948,7 +1053,54 @@ export function LeadsPage() {
         </Paper>
       )}
 
-      <Paper>
+      {viewMode === 'board' && (
+        <Box>
+          {boardLeads.isLoading && <LoadingView label="Loading leads…" />}
+          {boardLeads.isError && <ErrorView message="Unable to load leads." onRetry={() => boardLeads.refetch()} />}
+          {boardLeads.data && (
+            <Stack direction="row" spacing={2} alignItems="flex-start" sx={{ overflowX: 'auto', pb: 1 }}>
+              {boardStages.map((stage) => {
+                const columnLeads = boardLeadItems.filter((lead) => lead.stageId === stage.id);
+                return (
+                  <Paper key={stage.id} variant="outlined" sx={{ minWidth: 240, flex: '1 0 240px', p: 1.5, bgcolor: '#f9fafb', borderRadius: 2 }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center">
+                      <Typography sx={{ fontSize: 13, fontWeight: 700 }}>{stage.name}</Typography>
+                      <Chip size="small" label={columnLeads.length} sx={{ bgcolor: '#fff' }} />
+                    </Stack>
+                    <Stack spacing={1} sx={{ mt: 1.5 }}>
+                      {columnLeads.map((lead) => (
+                        <Paper
+                          key={lead.id}
+                          variant="outlined"
+                          sx={{ p: 1.5, bgcolor: '#fff', borderRadius: 2, cursor: 'pointer' }}
+                          onClick={() => navigate(`/leads/${lead.id}`)}
+                        >
+                          <Typography sx={{ fontSize: 13.5, fontWeight: 700, color: '#2563eb' }}>{lead.name}</Typography>
+                          <Typography variant="caption" color="text.secondary" display="block">
+                            {lead.sourceName ?? 'Unknown source'}{lead.ownerName ? ` · ${lead.ownerName}` : ''}
+                          </Typography>
+                          {lead.phone && (
+                            <Typography variant="caption" color="text.secondary" display="block">{lead.phone}</Typography>
+                          )}
+                          <Box sx={{ mt: 1 }} onClick={(event) => event.stopPropagation()}>
+                            {renderStatusPill(lead)}
+                          </Box>
+                        </Paper>
+                      ))}
+                      {columnLeads.length === 0 && (
+                        <Typography variant="caption" color="text.secondary" sx={{ p: 1 }}>No leads</Typography>
+                      )}
+                    </Stack>
+                  </Paper>
+                );
+              })}
+              {boardStages.length === 0 && <Typography color="text.secondary">No pipeline stages available.</Typography>}
+            </Stack>
+          )}
+        </Box>
+      )}
+
+      <Paper variant="outlined" sx={{ borderRadius: 2, overflow: 'hidden', display: viewMode === 'board' ? 'none' : 'block' }}>
         <TableContainer sx={{ maxHeight: 720 }}>
           {leads.isLoading && <LoadingView label="Loading leads…" />}
           {leads.isError && <ErrorView message="Unable to load leads." onRetry={() => leads.refetch()} />}
@@ -982,7 +1134,12 @@ export function LeadsPage() {
                   </TableCell>
                   <TableCell>Client</TableCell>
                   <TableCell>Source</TableCell>
-                  <TableCell>Assigned To</TableCell>
+                  <TableCell>
+                    Assigned To
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ fontWeight: 400 }}>
+                      Next Follow-up
+                    </Typography>
+                  </TableCell>
                   <TableCell>
                     <Button size="small" onClick={() => toggleSort('created')} sx={{ textTransform: 'none', color: 'inherit', p: 0 }}>
                       Created At{sortIndicator('created')}
@@ -1032,7 +1189,7 @@ export function LeadsPage() {
                               size="small"
                               variant="text"
                               onClick={() => copyValue(lead.email!)}
-                              sx={{ justifyContent: 'flex-start', textTransform: 'none', p: 0, minWidth: 0 }}
+                              sx={{ justifyContent: 'flex-start', textTransform: 'none', p: 0, minWidth: 0, color: '#374151', fontWeight: 400, fontSize: 13 }}
                             >
                               ✉ {lead.email}
                             </Button>
@@ -1042,7 +1199,7 @@ export function LeadsPage() {
                               size="small"
                               variant="text"
                               onClick={() => copyValue(lead.phone!)}
-                              sx={{ justifyContent: 'flex-start', textTransform: 'none', p: 0, minWidth: 0 }}
+                              sx={{ justifyContent: 'flex-start', textTransform: 'none', p: 0, minWidth: 0, color: '#374151', fontWeight: 400, fontSize: 13 }}
                             >
                               ☎ {lead.phone}
                             </Button>
@@ -1052,12 +1209,24 @@ export function LeadsPage() {
                       </TableCell>
                       <TableCell>
                         <Stack spacing={0.25}>
-                          <Chip
-                            size="small"
-                            label={lead.sourceName ?? 'Unknown source'}
-                            avatar={<Box component="span" sx={{ fontWeight: 700, fontSize: 11 }}>{sourceBadge(lead.sourceName)}</Box>}
-                            variant="outlined"
-                          />
+                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                            <Box
+                              component="span"
+                              sx={{
+                                fontWeight: 800, fontSize: 11, minWidth: 18, textAlign: 'center',
+                                color: /whatsapp/i.test(lead.sourceName ?? '') ? '#16a085'
+                                  : /facebook/i.test(lead.sourceName ?? '') ? '#1877f2'
+                                    : /instagram/i.test(lead.sourceName ?? '') ? '#e1306c'
+                                      : /linkedin/i.test(lead.sourceName ?? '') ? '#0a66c2'
+                                        : /google/i.test(lead.sourceName ?? '') ? '#4285f4' : '#6b7280',
+                              }}
+                            >
+                              {sourceBadge(lead.sourceName)}
+                            </Box>
+                            <Typography sx={{ fontSize: 13, fontWeight: 600, color: '#374151', whiteSpace: 'nowrap' }}>
+                              {lead.sourceName ?? 'Unknown source'}
+                            </Typography>
+                          </Box>
                           {lead.campaignName && (
                             <Typography
                               variant="caption"
@@ -1076,23 +1245,23 @@ export function LeadsPage() {
                       <TableCell>
                         <Stack spacing={0.25}>
                           {lead.ownerId ? (
-                            <Typography variant="body2">{lead.ownerName ?? '—'}</Typography>
+                            <Typography sx={{ fontSize: 13, fontWeight: 600, color: '#374151', whiteSpace: 'nowrap' }}>{lead.ownerName ?? '—'}</Typography>
                           ) : (
-                            <Chip label="Unassigned" size="small" variant="outlined" />
+                            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>Unassigned</Typography>
                           )}
                           {lead.nextFollowupAt && (
                             <Typography
                               variant="caption"
-                              sx={{ color: overdue ? 'error.main' : 'text.secondary', fontWeight: overdue ? 700 : 400 }}
+                              sx={{ color: overdue ? 'error.main' : 'text.secondary', fontWeight: overdue ? 700 : 400, fontSize: 12, whiteSpace: 'nowrap' }}
                             >
-                              📅 {formatFollowup(lead.nextFollowupAt)}{overdue ? ' (overdue)' : ''}
+                              ◷ {formatFollowup(lead.nextFollowupAt)}{overdue ? ' (overdue)' : ''}
                             </Typography>
                           )}
                         </Stack>
                       </TableCell>
                       <TableCell>
-                        <Typography variant="body2">{formatDateIst(lead.createdAt)}</Typography>
-                        <Typography variant="caption" color="text.secondary">
+                        <Typography sx={{ fontSize: 13, color: '#374151', whiteSpace: 'nowrap' }}>{formatDateIst(lead.createdAt)}</Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
                           {formatTimeIst(lead.createdAt)}
                         </Typography>
                       </TableCell>
@@ -1122,7 +1291,7 @@ export function LeadsPage() {
         </Box>
       )}
 
-      {leads.data && total > 0 && (
+      {leads.data && total > 0 && viewMode !== 'board' && (
         <Stack direction="row" spacing={1} alignItems="center" sx={{ flexWrap: 'wrap', rowGap: 1 }}>
           <Typography variant="body2" sx={{ flexGrow: 1 }}>
             Showing {page * pageSize + 1}–{Math.min(total, (page + 1) * pageSize)} of {total} leads
@@ -1615,6 +1784,17 @@ export function LeadsPage() {
         onImported={async () => {
           await refreshLeads();
         }}
+      />
+
+      <ChangeStatusDialog
+        open={Boolean(statusPending)}
+        oldStatus={statusPending
+          ? (stageById.get(statusPending.lead.stageId)?.name ?? statusPending.lead.stageName ?? 'Status')
+          : ''}
+        newStatus={statusPending ? (stageById.get(statusPending.stageId)?.name ?? '') : ''}
+        confirming={statusConfirming}
+        onClose={() => setStatusPending(null)}
+        onConfirm={(note) => { void confirmStatusChange(note); }}
       />
 
       <Snackbar
