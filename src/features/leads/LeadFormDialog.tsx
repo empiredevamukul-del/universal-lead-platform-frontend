@@ -18,6 +18,9 @@ import Typography from '@mui/material/Typography';
 import { useAuth } from '../../app/authContext';
 import { ApiError } from '../../lib/api/client';
 import { leadsApi } from '../../lib/api/leads';
+import { caPartnersApi } from '../../lib/api/caPartners';
+import { useQuery } from '@tanstack/react-query';
+import { queryKeys } from '../../lib/queryKeys';
 import type {
   CreateLeadRequest,
   LeadResponse,
@@ -93,18 +96,25 @@ export function LeadFormDialog({
     assignTo: lead.ownerId ?? '',
     nextFollowup: toLocalInputValue(lead.nextFollowupAt),
     site: lead.site ?? '',
+    referredByPartnerId: lead.referredByPartnerId ?? '',
   } : {
     name: '', email: '', phone: '', company: '',
     sourceId: defaultSourceId,
     priority: 'MEDIUM',
     assignTo: isEmployee ? (session?.userId ?? '') : '',
-    nextFollowup: '', site: '',
+    nextFollowup: '', site: '', referredByPartnerId: '',
   };
 
   const form = useForm<BrdLeadValues>({
     resolver: zodResolver(brdLeadSchema),
     mode: 'onChange',
     defaultValues: initialValues,
+  });
+
+  const caPartners = useQuery({
+    queryKey: queryKeys.caPartners(session?.activeTenantId ?? ''),
+    queryFn: () => caPartnersApi.list({ page: 0, size: 100 }),
+    enabled: open && Boolean(session?.activeTenantId),
   });
 
   const save = useMutation({
@@ -121,6 +131,7 @@ export function LeadFormDialog({
           priority: values.priority,
           nextFollowupAt: followUpAt ?? null,
           site: optionalText(values.site) ?? null,
+          referredByPartnerId: values.referredByPartnerId || undefined,
         };
         const updated = await leadsApi.update(lead.id, body);
         const wantedOwner = values.assignTo === '' ? null : values.assignTo;
@@ -148,6 +159,7 @@ export function LeadFormDialog({
         site: optionalText(values.site),
         roundRobin: values.assignTo === 'auto' ? true : undefined,
         forceCreate: input.forceCreate || undefined,
+        referredByPartnerId: values.referredByPartnerId || undefined,
       };
       return leadsApi.create(body);
     },
@@ -299,6 +311,29 @@ export function LeadFormDialog({
                       <MenuItem value="LOW">Low</MenuItem>
                       <MenuItem value="MEDIUM">Medium</MenuItem>
                       <MenuItem value="HIGH">High</MenuItem>
+                    </TextField>
+                  )}
+                />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6 }}>
+                <Controller
+                  name="referredByPartnerId"
+                  control={form.control}
+                  render={({ field }) => (
+                    <TextField
+                      select
+                      label="Referred by CA partner"
+                      fullWidth
+                      value={field.value}
+                      onChange={field.onChange}
+                    >
+                      <MenuItem value="">None</MenuItem>
+                      {(caPartners.data?.items ?? []).map((partner) => (
+                        <MenuItem key={partner.id} value={partner.id}>
+                          {partner.name}
+                          {partner.firmName ? ` · ${partner.firmName}` : ''}
+                        </MenuItem>
+                      ))}
                     </TextField>
                   )}
                 />

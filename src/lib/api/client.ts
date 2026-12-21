@@ -78,13 +78,15 @@ export async function fetchCsrfToken(): Promise<string> {
 }
 
 export async function getCsrfToken(): Promise<string> {
-  if (csrfToken) {
-    return csrfToken;
-  }
+  // Prefer the raw XSRF-TOKEN cookie. The API may return a BREACH-masked token
+  // in response bodies; the SPA must echo the raw cookie value in X-XSRF-TOKEN.
   const cookieToken = readCookie(CSRF_COOKIE);
   if (cookieToken) {
     csrfToken = cookieToken;
     return cookieToken;
+  }
+  if (csrfToken) {
+    return csrfToken;
   }
   if (!csrfTokenRequest) {
     csrfTokenRequest = fetchCsrfToken()
@@ -130,6 +132,10 @@ export async function apiPost<T>(path: string, body?: unknown): Promise<T> {
 
 export async function apiPatch<T>(path: string, body: unknown): Promise<T> {
   return csrfRequest<T>(path, 'PATCH', JSON.stringify(body));
+}
+
+export async function apiPut<T>(path: string, body?: unknown): Promise<T> {
+  return csrfRequest<T>(path, 'PUT', body === undefined ? undefined : JSON.stringify(body));
 }
 
 export async function apiDelete<T>(path: string): Promise<T> {

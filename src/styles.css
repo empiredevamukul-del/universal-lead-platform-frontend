@@ -2,14 +2,26 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 body {
   margin: 0;
   min-width: 320px;
-  background-color: #f5f7fa;
+  background-color: #f3f4f6;
+  color: #111827;
 }
 
 a {
-  color: #1565c0;
+  color: #1a56db;
+  text-decoration: none;
 }
+a:hover {
+  text-decoration: underline;
+}
+
+/* Subtle scrollbar */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #d5dce8; border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: #b7c4d8; }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
 import Dialog from '@mui/material/Dialog';
@@ -78,6 +79,37 @@ export function IntegrationsPage() {
         </Typography>
       </div>
 
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+        {[
+          {
+            label: 'Total integrations',
+            value: integrations.data?.length ?? 0,
+            icon: '⎋',
+            bgcolor: '#eff6ff',
+          },
+          {
+            label: 'Connected',
+            value: (integrations.data ?? []).filter((item) => item.connected).length,
+            icon: '♥',
+            bgcolor: '#ecfdf5',
+          },
+          {
+            label: 'Sources need attention',
+            value: (integrations.data ?? []).filter((item) => !item.connected).length,
+            icon: '⚠',
+            bgcolor: '#fffbeb',
+          },
+        ].map((stat) => (
+          <Paper key={stat.label} sx={{ p: 2, flex: 1, bgcolor: stat.bgcolor }}>
+            <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+              <Box component="span" aria-hidden sx={{ mr: 0.5 }}>{stat.icon}</Box>
+              {stat.label}
+            </Typography>
+            <Typography sx={{ fontSize: 28, fontWeight: 700, lineHeight: 1.25 }}>{stat.value}</Typography>
+          </Paper>
+        ))}
+      </Stack>
+
       <Paper sx={{ overflowX: 'auto' }}>
         {integrations.isLoading && <LoadingView label="Loading integrations…" />}
         {integrations.isError && (
@@ -102,9 +134,10 @@ export function IntegrationsPage() {
                     <Stack direction="row" spacing={1} alignItems="center">
                       <Chip
                         size="small"
-                        variant="outlined"
-                        color={integration.connected ? 'success' : 'default'}
                         label={integration.connected ? 'Connected' : 'Not connected'}
+                        sx={integration.connected
+                          ? { bgcolor: '#dcfce7', color: '#16a34a' }
+                          : { bgcolor: '#fef3c7', color: '#92400e' }}
                       />
                       {integration.lastStatus && (
                         <Chip size="small" variant="outlined" label={`Last event: ${integration.lastStatus}`} />

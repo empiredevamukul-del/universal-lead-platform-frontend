@@ -137,6 +137,7 @@ export interface LeadResponse {
   stageName?: string | null;
   stageType?: string | null;
   ownerName?: string | null;
+  referredByPartnerId?: string | null;
 }
 
 export interface LeadActivityResponse {
@@ -202,6 +203,7 @@ export interface CreateLeadRequest {
   roundRobin?: boolean;
   forceCreate?: boolean;
   formAnswers?: Record<string, unknown>;
+  referredByPartnerId?: string | null;
 }
 
 export interface UpdateLeadRequest {
@@ -218,6 +220,7 @@ export interface UpdateLeadRequest {
   priority?: string;
   nextFollowupAt?: string | null;
   site?: string | null;
+  referredByPartnerId?: string | null;
 }
 
 export interface BulkActionResponse {
@@ -387,6 +390,405 @@ export interface PagedResponse<T> {
 export interface FieldError {
   field: string;
   message: string;
+}
+
+export type FollowUpStatusFilter = 'ALL' | 'PENDING' | 'DONE' | 'MISSED';
+
+export interface FollowUpResponse {
+  id: string;
+  leadId: string;
+  leadName: string | null;
+  leadEmail: string | null;
+  leadPhone: string | null;
+  subject: string;
+  type: string;
+  assignedUserId: string | null;
+  assignedName: string | null;
+  scheduledAt: string;
+  status: 'PENDING' | 'DONE' | 'MISSED';
+  note: string | null;
+  overdue: boolean;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface FollowUpCountsResponse {
+  total: number;
+  pending: number;
+  done: number;
+  missed: number;
+}
+
+export interface ClientResponse {
+  id: string;
+  leadId: string | null;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  service: string | null;
+  assignedUserId: string | null;
+  assignedName: string | null;
+  status: string;
+  convertedAt: string;
+  createdAt: string;
+}
+
+export type MarketingChannel = 'META' | 'LINKEDIN' | 'GOOGLE_ADS';
+
+export interface MarketingEntryResponse {
+  id: string;
+  channel: MarketingChannel;
+  entryDate: string;
+  campaignName: string;
+  dailyBudget: number;
+  dailySpend: number;
+  impressions: number;
+  clicks: number;
+  leads: number;
+  remark: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertMarketingEntry {
+  entryDate: string;
+  campaignName: string;
+  dailyBudget: number;
+  dailySpend: number;
+  impressions: number;
+  clicks: number;
+  leads: number;
+  remark?: string | null;
+}
+
+export interface SocialPostResponse {
+  id: string;
+  entryDate: string;
+  postType: 'POST' | 'REEL';
+  title: string;
+  link: string | null;
+  impressions: number;
+  reach: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  saves: number;
+  messagesReceived: number;
+  remark: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertSocialPost {
+  entryDate: string;
+  postType: 'POST' | 'REEL';
+  title: string;
+  link?: string | null;
+  impressions: number;
+  reach: number;
+  likes: number;
+  comments: number;
+  shares: number;
+  saves: number;
+  messagesReceived: number;
+  remark?: string | null;
+}
+
+export interface KnowledgeEntryResponse {
+  id: string;
+  title: string;
+  category: string;
+  content: string;
+  link: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertKnowledgeEntry {
+  title: string;
+  category?: string | null;
+  content?: string | null;
+  link?: string | null;
+}
+
+export type EmailContactStatus = 'SUBSCRIBED' | 'UNSUBSCRIBED' | 'BOUNCED';
+
+export interface EmailContactResponse {
+  id: string;
+  name: string;
+  email: string;
+  listName: string;
+  campaignName: string | null;
+  status: EmailContactStatus;
+  lastSentAt: string | null;
+  opens: number;
+  clicks: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EmailCountsResponse {
+  subscribed: number;
+  unsubscribed: number;
+  bounced: number;
+}
+
+export interface UpsertEmailContact {
+  name: string;
+  email: string;
+  listName?: string | null;
+  campaignName?: string | null;
+  status?: string | null;
+  lastSentAt?: string | null;
+  opens: number;
+  clicks: number;
+}
+
+export interface AttendanceResponse {
+  id: string | null;
+  userId: string;
+  employeeName: string;
+  month: string;
+  workingDays: number;
+  availableDays: number;
+  leaves: number;
+  permissionDays: number;
+  lateMark: number;
+  halfday: number;
+  deductDays: number;
+  netPay: number;
+  leaveCarryForward: number;
+}
+
+export interface UpsertAttendance {
+  workingDays: number;
+  leaves: number;
+  permissionDays: number;
+  lateMark: number;
+  halfday: number;
+  deductDays: number;
+  netPay: number;
+  leaveCarryForward: number;
+}
+
+export interface CaPartnerResponse {
+  id: string;
+  name: string;
+  firmName: string | null;
+  email: string | null;
+  phone: string | null;
+  city: string | null;
+  specialization: string | null;
+  icaiNumber: string | null;
+  status: 'ACTIVE' | 'PROSPECT' | 'INACTIVE';
+  notes: string | null;
+  leadsReferred: number;
+  clientsConverted: number;
+  commissionEarned: number;
+  commissionPending: number;
+  commissionPaid: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CaPartnerCountsResponse {
+  all: number;
+  active: number;
+  prospect: number;
+  inactive: number;
+}
+
+export interface UpsertCaPartner {
+  name: string;
+  firmName?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  city?: string | null;
+  specialization?: string | null;
+  icaiNumber?: string | null;
+  status?: string | null;
+  notes?: string | null;
+}
+
+export interface CaCommissionResponse {
+  id: string;
+  partnerId: string;
+  leadId: string | null;
+  clientName: string;
+  entryDate: string;
+  amount: number;
+  status: 'PENDING' | 'PAID';
+  remark: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertCaCommission {
+  leadId?: string | null;
+  clientName: string;
+  entryDate: string;
+  amount: number;
+  status?: string | null;
+  remark?: string | null;
+}
+
+export interface ReferredLeadResponse {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  company: string | null;
+  stageName: string | null;
+  stageType: string | null;
+  ownerName: string | null;
+  createdAt: string;
+}
+
+export type VisitingCardTheme = 'classic' | 'modern' | 'minimal';
+
+export interface VisitingCardResponse {
+  id: string;
+  userId: string | null;
+  slug: string;
+  name: string;
+  designation: string | null;
+  company: string;
+  phone: string | null;
+  whatsappNumber: string | null;
+  email: string | null;
+  website: string | null;
+  officeAddress: string | null;
+  linkedinUrl: string | null;
+  photoData: string | null;
+  theme: VisitingCardTheme;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertVisitingCard {
+  userId?: string | null;
+  name: string;
+  designation?: string | null;
+  company: string;
+  phone?: string | null;
+  whatsappNumber?: string | null;
+  email?: string | null;
+  website?: string | null;
+  officeAddress?: string | null;
+  linkedinUrl?: string | null;
+  photoData?: string | null;
+  theme?: string | null;
+  active?: boolean | null;
+}
+
+export interface WhatsAppSettingsResponse {
+  phoneNumberId: string | null;
+  wabaId: string | null;
+  tokenSet: boolean;
+  tokenLast4: string | null;
+  verifyTokenSet: boolean;
+  sandbox: boolean;
+  webhookPath: string;
+}
+
+export interface WhatsAppConversationResponse {
+  contactId: string;
+  phone: string;
+  displayName: string | null;
+  leadId: string | null;
+  leadName: string | null;
+  leadStageName: string | null;
+  leadStageType: string | null;
+  leadSourceName: string | null;
+  assignedUserId: string | null;
+  assignedName: string | null;
+  doNotContact: boolean;
+  tags: string[];
+  lastMessagePreview: string;
+  lastMessageAt: string | null;
+  lastCustomerMessageAt: string | null;
+  unreadCount: number;
+  within24h: boolean;
+}
+
+export interface WhatsAppMessageResponse {
+  id: string;
+  contactId: string;
+  direction: 'IN' | 'OUT';
+  body: string;
+  mediaType: string;
+  mediaUrl: string | null;
+  mediaName: string | null;
+  status: string;
+  sendError: string | null;
+  createdAt: string;
+}
+
+export interface WhatsAppTemplateResponse {
+  id: string;
+  name: string;
+  category: string;
+  language: string;
+  body: string;
+  status: 'DRAFT' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertWhatsAppTemplate {
+  name: string;
+  category?: string | null;
+  language?: string | null;
+  body: string;
+  status?: string | null;
+}
+
+export type WhatsAppTriggerType =
+  | 'NEW_LEAD_CREATED' | 'MESSAGE_RECEIVED' | 'KEYWORD_MATCH' | 'LEAD_STATUS_CHANGED'
+  | 'FOLLOWUP_CREATED' | 'FOLLOWUP_MISSED' | 'NO_REPLY';
+
+export interface WhatsAppAutomationResponse {
+  id: string;
+  name: string;
+  triggerType: WhatsAppTriggerType;
+  triggerConfig: Record<string, unknown>;
+  conditions: Record<string, unknown>;
+  actions: Array<Record<string, unknown>>;
+  active: boolean;
+  runsCount: number;
+  lastRunAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertWhatsAppAutomation {
+  name: string;
+  triggerType: string;
+  triggerConfig?: Record<string, unknown>;
+  conditions?: Record<string, unknown>;
+  actions?: Array<Record<string, unknown>>;
+  active?: boolean | null;
+}
+
+export interface WhatsAppAutomationRunResponse {
+  id: string;
+  automationId: string;
+  automationName: string;
+  leadId: string | null;
+  contactId: string | null;
+  triggerEvent: string;
+  status: 'SUCCESS' | 'FAILED';
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface WhatsAppQuickReplyResponse {
+  id: string;
+  title: string;
+  text: string;
 }
 
 export interface ApiErrorBody {

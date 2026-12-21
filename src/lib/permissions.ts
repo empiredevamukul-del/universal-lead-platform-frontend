@@ -54,3 +54,17 @@ export function canImportLeads(role: string | undefined): boolean {
 export function canExportLeads(role: string | undefined): boolean {
   return hasRole(role, 'MANAGER');
 }
+
+/** Performance/Social/Email marketing modules: managers and above (backend REPORT_READ + MARKETING_MANAGE). */
+export function canViewMarketing(role: string | undefined): boolean {
+  return hasRole(role, 'MANAGER');
+}
+
+export function canManageMarketing(role: string | undefined): boolean {
+  return hasRole(role, 'MANAGER');
+}
+
+/** Attendance sheet: managers and above (backend REPORT_READ + ATTENDANCE_MANAGE). */
+export function canManageAttendance(role: string | undefined): boolean {
+  return hasRole(role, 'MANAGER');
+}
